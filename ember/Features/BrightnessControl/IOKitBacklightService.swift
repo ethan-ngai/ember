@@ -8,20 +8,59 @@ struct IOKitBacklightService {
     let registryClass: String
     let properties: [String: Any]
 
+    private static let candidateClasses = [
+        "AppleARMPWMBacklight",
+        "AppleARMBacklight",
+        "AppleKeyboardBacklight",
+        "AppleEmbeddedKeyboardBacklight",
+        "AppleHIDKeyboardEventDriver",
+        "AppleLMUController",
+    ]
+
+    private static let candidateNames = [
+        "keyboard-backlight",
+        "kbd-backlight",
+        "KeyboardBacklight",
+        "AppleKeyboardBacklight",
+    ]
+
     private static let log = Logger(subsystem: "Ember", category: "IOKitBacklightService")
 
-    /// Registry traversal is read-only because production PWM writes must wait for explicit restore and verification logic.
+    /// Targeted matching avoids recursively reading the whole registry, which is expensive enough to spike CPU at launch.
     static func discover() -> [IOKitBacklightService] {
+        var services: [IOKitBacklightService] = []
+        var seenRegistryIDs = Set<UInt64>()
+
+        for candidateClass in candidateClasses {
+            services.append(
+                contentsOf: servicesMatching(IOServiceMatching(candidateClass), seenRegistryIDs: &seenRegistryIDs)
+            )
+        }
+
+        for candidateName in candidateNames {
+            services.append(
+                contentsOf: servicesMatching(IOServiceNameMatching(candidateName), seenRegistryIDs: &seenRegistryIDs)
+            )
+        }
+
+        log.info("Discovered \(services.count) targeted keyboard-backlight IOKit services")
+        return services
+    }
+
+    /// Matching dictionaries transfer ownership to IOKit, so each lookup builds and consumes its own dictionary.
+    private static func servicesMatching(
+        _ matching: CFMutableDictionary?,
+        seenRegistryIDs: inout Set<UInt64>
+    ) -> [IOKitBacklightService] {
+        guard let matching else {
+            return []
+        }
+
         var iterator: io_iterator_t = 0
-        let result = IORegistryCreateIterator(
-            kIOMainPortDefault,
-            kIOServicePlane,
-            IOOptionBits(kIORegistryIterateRecursively),
-            &iterator
-        )
+        let result = IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator)
 
         guard result == KERN_SUCCESS else {
-            log.error("IOKit service discovery failed with kern_return_t \(result)")
+            log.error("IOKit targeted service matching failed with kern_return_t \(result)")
             return []
         }
 
@@ -35,14 +74,19 @@ struct IOKitBacklightService {
                 IOObjectRelease(entry)
             }
 
-            guard let service = IOKitBacklightService(entry: entry), service.looksKeyboardBacklightRelated else {
+            guard let service = IOKitBacklightService(entry: entry) else {
+                continue
+            }
+
+            var registryID: UInt64 = 0
+            let idResult = IORegistryEntryGetRegistryEntryID(entry, &registryID)
+            guard idResult != KERN_SUCCESS || seenRegistryIDs.insert(registryID).inserted else {
                 continue
             }
 
             services.append(service)
         }
 
-        log.info("Discovered \(services.count) likely keyboard-backlight IOKit services")
         return services
     }
 
@@ -77,16 +121,6 @@ struct IOKitBacklightService {
         self.name = entryName
         self.registryClass = entryClass
         self.properties = properties
-    }
-
-    /// Matching on names and keys keeps the probe resilient across Apple controller class renames.
-    private var looksKeyboardBacklightRelated: Bool {
-        let searchable = ([name, registryClass] + properties.keys).map { $0.lowercased() }
-        let hasKeyboardSignal = searchable.contains { $0.contains("keyboard") || $0.contains("kbd") }
-        let hasBacklightSignal = searchable.contains { $0.contains("backlight") || $0.contains("brightness") }
-        let hasPeriodSignal = searchable.contains { $0.contains("period") || $0.contains("high") || $0.contains("low") }
-
-        return (hasKeyboardSignal && hasBacklightSignal) || (hasKeyboardSignal && hasPeriodSignal)
     }
 
     /// Property lookup is case-insensitive and substring-based because observed registry keys vary by macOS release.

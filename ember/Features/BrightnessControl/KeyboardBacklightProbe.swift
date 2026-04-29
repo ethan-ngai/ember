@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import os
 
-/// Probe centralizes one-shot hardware inspection so UI diagnostics and backend selection read the same facts.
+/// Probe centralizes one-shot hardware inspection so diagnostics stay separate from active CoreBrightness control.
 final class KeyboardBacklightProbe {
     private let log = Logger(subsystem: "Ember", category: "KeyboardBacklightProbe")
 
@@ -17,7 +17,7 @@ final class KeyboardBacklightProbe {
         return true
     }
 
-    /// Diagnostics intentionally read only; PWM writeability is a separate safety milestone.
+    /// Diagnostics intentionally read IOKit only; PWM writes are out of production scope.
     func diagnostics(activeBackend: String, currentLevel: Double?, isActive: Bool) -> KeyboardBacklightDiagnostics {
         let services = IOKitBacklightService.discover()
         let pwmState = firstPWMState(in: services)
@@ -43,7 +43,7 @@ final class KeyboardBacklightProbe {
         )
     }
 
-    /// The first coherent high/low pair is enough for diagnostics while later backend work can score services for writes.
+    /// The first coherent high/low pair is enough for diagnostics without enabling a PWM write path.
     func firstPWMState() -> PWMState? {
         firstPWMState(in: IOKitBacklightService.discover())
     }

@@ -41,18 +41,10 @@ final class IOKitPWMBackend: PWMKeyboardBrightnessBackend {
         throw KeyboardBrightnessError.unavailable("IOKit PWM brightness writes are disabled until safe write testing is implemented.")
     }
 
-    /// Stepping is not native to the PWM backend; callers should fall back to CoreBrightness or synthetic keys.
-    func stepUp() throws {
-        throw KeyboardBrightnessError.unavailable("IOKit PWM backend does not support step-up events.")
-    }
-
-    /// Stepping is not native to the PWM backend; callers should fall back to CoreBrightness or synthetic keys.
-    func stepDown() throws {
-        throw KeyboardBrightnessError.unavailable("IOKit PWM backend does not support step-down events.")
-    }
-
-    /// Turning off requires PWM writes, so it remains disabled until restore-safe write testing lands.
-    func turnOff() throws {
-        throw KeyboardBrightnessError.unavailable("IOKit PWM off writes are disabled until safe write testing is implemented.")
+    /// PWM remains diagnostics-only, so animated CoreBrightness-style writes are intentionally unavailable here.
+    func setBrightness(_ value: Double, fadeSpeed: Int32) throws {
+        _ = value
+        _ = fadeSpeed
+        throw KeyboardBrightnessError.unavailable("IOKit PWM brightness writes are disabled until safe write testing is implemented.")
     }
 }

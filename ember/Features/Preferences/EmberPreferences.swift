@@ -32,7 +32,7 @@ struct EmberPreferences: Codable, Equatable {
         self.lastSuccessfulStrategy = lastSuccessfulStrategy
     }
 
-    /// Missing backend fields mean the user is upgrading from the fade-loop prototype, so automatic selection is safest.
+    /// Missing backend fields mean the user is upgrading from an older prototype, so automatic selection is safest.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = Self.defaults
@@ -53,14 +53,14 @@ struct EmberPreferences: Codable, Equatable {
         dimLevel: .low,
         launchAtLogin: false,
         pauseOnBatterySaver: true,
-        calibrationProfile: .fallback,
+        calibrationProfile: .legacyDefault,
         preferredBackend: .automatic,
         lastKnownPWMTotalPeriod: nil,
         lastSuccessfulStrategy: nil
     )
 }
 
-/// Backend preference defaults to automatic so existing installs keep the previous fallback behavior after migration.
+/// Backend preference keeps old settings decodable while production dimming currently uses CoreBrightness only.
 enum PreferredKeyboardBacklightBackend: String, Codable, Equatable, CaseIterable, Identifiable {
     case automatic
     case iokitPWM
@@ -70,8 +70,9 @@ enum PreferredKeyboardBacklightBackend: String, Codable, Equatable, CaseIterable
     var id: String { rawValue }
 }
 
-/// Persisting the last successful strategy gives diagnostics context without forcing old settings into a new mode.
+/// Persisting the last successful strategy gives diagnostics context without breaking older preference blobs.
 enum SubMinimumStrategy: String, Codable, Equatable {
+    case coreBrightnessDirect
     case directPWM
     case coreBrightnessFadeLoop
     case syntheticKeyFadeLoop
@@ -100,7 +101,7 @@ final class PreferencesStore {
         }
     }
 
-    /// Saving as JSON keeps future migrations straightforward when calibration grows more device metadata.
+    /// Saving as JSON keeps future migrations straightforward as hardware strategy metadata changes.
     func save(_ preferences: EmberPreferences) {
         guard let data = try? JSONEncoder().encode(preferences) else {
             return

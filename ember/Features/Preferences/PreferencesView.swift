@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Preferences mirrors the menu controls for users who prefer a persistent window while tuning fade behavior.
+/// Preferences mirrors the menu controls for users who prefer a persistent window while tuning direct dimming.
 struct PreferencesView: View {
     @ObservedObject var model: EmberAppModel
 
@@ -28,9 +28,6 @@ struct PreferencesView: View {
                 }
                 .pickerStyle(.segmented)
 
-                Button("Recalibrate") {
-                    model.recalibrate()
-                }
             }
 
             Section("System") {
@@ -50,11 +47,6 @@ struct PreferencesView: View {
                     )
                 )
 
-                if !model.accessibilityTrusted {
-                    Button("Open Accessibility Prompt") {
-                        model.requestAccessibilityPermission()
-                    }
-                }
             }
 
             Section("Status") {
@@ -85,9 +77,8 @@ struct PreferencesView: View {
         }
         .formStyle(.grouped)
         .padding()
-        .frame(width: 460, height: 560)
+        .frame(width: 460, height: 500)
         .onAppear {
-            model.refreshPermissionStatus()
             model.refreshDiagnostics()
         }
     }

@@ -44,20 +44,9 @@ struct MenuBarContentView: View {
             )
 
             HStack {
-                Button("Recalibrate") {
-                    model.recalibrate()
-                }
-
                 Spacer()
-
                 Button("Quit") {
                     model.quit()
-                }
-            }
-
-            if !model.accessibilityTrusted {
-                Button("Open Accessibility Prompt") {
-                    model.requestAccessibilityPermission()
                 }
             }
 
@@ -73,9 +62,6 @@ struct MenuBarContentView: View {
         }
         .frame(width: 260)
         .padding()
-        .onAppear {
-            model.refreshPermissionStatus()
-        }
     }
 
     /// The slider maps onto named levels so the UI feels continuous without exposing misleading percentages.

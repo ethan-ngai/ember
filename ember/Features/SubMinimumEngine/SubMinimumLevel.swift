@@ -1,6 +1,6 @@
 import Foundation
 
-/// User-facing dimming choices stay qualitative because the engine is exploiting timing rather than a stable hardware percentage.
+/// User-facing dimming choices stay qualitative because tiny CoreBrightness values are hardware-dependent in practice.
 enum SubMinimumLevel: String, CaseIterable, Codable, Identifiable {
     case veryLow
     case low
@@ -8,7 +8,7 @@ enum SubMinimumLevel: String, CaseIterable, Codable, Identifiable {
 
     var id: String { rawValue }
 
-    /// Menu labels describe the perceived output without promising exact PWM values.
+    /// Menu labels describe perceived output without promising exact hardware brightness.
     var displayName: String {
         switch self {
         case .veryLow:
@@ -20,43 +20,79 @@ enum SubMinimumLevel: String, CaseIterable, Codable, Identifiable {
         }
     }
 
-    /// Defaults use low-duty pulses because synthetic keys can only touch off and the native minimum directly.
+    /// Legacy defaults now seed the CoreBrightness fade cadence used for each perceived level.
     var defaultProfile: HoldProfile {
         switch self {
         case .veryLow:
-            HoldProfile(interruptDelayMs: 5, correctionIntervalMs: 28)
+            HoldProfile(interruptDelayMs: 1, correctionIntervalMs: 16)
         case .low:
-            HoldProfile(interruptDelayMs: 7, correctionIntervalMs: 22)
+            HoldProfile(interruptDelayMs: 2, correctionIntervalMs: 14)
         case .mediumLow:
-            HoldProfile(interruptDelayMs: 9, correctionIntervalMs: 16)
+            HoldProfile(interruptDelayMs: 3, correctionIntervalMs: 12)
         }
     }
 }
 
-/// Timing parameters are separated from levels so calibration can tune perceived brightness without changing UI semantics.
+/// Timing parameters describe a low-wakeup CoreBrightness fade cycle rather than synthetic key pacing.
 struct HoldProfile: Codable, Equatable {
-    /// How long the keyboard is allowed to sit at native minimum before being sent back toward off.
+    /// The anchor hold gives hardware a visible starting point before the off animation begins.
     let interruptDelayMs: Int
-    /// How long the keyboard remains in the fade/off side of the cycle before the next visible pulse.
+    /// The cycle interval controls perceived brightness while keeping timer wakeups sparse and coalescible.
     let correctionIntervalMs: Int
+
 }
 
-/// Persisted calibration keeps per-level timing local to the machine because keyboard fade behavior varies by hardware.
+extension SubMinimumLevel {
+    /// CoreBrightness animation speed must be non-zero to enter the hidden fade path instead of jumping to off.
+    var coreBrightnessFadeProfile: CoreBrightnessFadeProfile {
+        CoreBrightnessFadeProfile(
+            anchorBrightness: 1.0 / 16.0,
+            anchorHoldMs: defaultProfile.interruptDelayMs,
+            cycleIntervalMs: defaultProfile.correctionIntervalMs,
+            fadeSpeed: 1
+        )
+    }
+}
+
+/// A compact profile keeps the hot path allocation-free and makes wakeup frequency explicit.
+struct CoreBrightnessFadeProfile: Equatable {
+    let anchorBrightness: Double
+    let anchorHoldMs: Int
+    let cycleIntervalMs: Int
+    let fadeSpeed: Int32
+
+    /// Tight leeway matters here because timer jitter shows up directly as brightness flicker.
+    var timerLeewayMs: Int {
+        1
+    }
+
+    /// The repeating interval stays fast enough to exceed visible flicker while still bounding wakeups.
+    var timerIntervalMs: Int {
+        max(anchorHoldMs + 4, cycleIntervalMs)
+    }
+
+    /// The delayed fade starts after the anchor has had a chance to take effect.
+    var anchorHoldIntervalMs: Int {
+        max(anchorHoldMs, 1)
+    }
+}
+
+/// Persisted calibration is retained only so users upgrading from timing-loop builds keep a readable preference record.
 struct CalibrationProfile: Codable, Equatable {
     var veryLow: HoldProfile
     var low: HoldProfile
     var mediumLow: HoldProfile
     var calibratedAt: Date?
 
-    /// A stable default lets the hold loop run even before the user performs the noisy calibration process.
-    static let fallback = CalibrationProfile(
+    /// A stable default lets older preference blobs decode without reintroducing calibration UI.
+    static let legacyDefault = CalibrationProfile(
         veryLow: SubMinimumLevel.veryLow.defaultProfile,
         low: SubMinimumLevel.low.defaultProfile,
         mediumLow: SubMinimumLevel.mediumLow.defaultProfile,
         calibratedAt: nil
     )
 
-    /// Level lookup is centralized so UI and engine code cannot drift on profile mapping.
+    /// Level lookup is retained for migration/debug tooling that may inspect old timing profiles.
     func profile(for level: SubMinimumLevel) -> HoldProfile {
         switch level {
         case .veryLow:

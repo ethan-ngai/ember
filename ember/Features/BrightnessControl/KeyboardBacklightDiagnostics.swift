@@ -1,6 +1,6 @@
 import Foundation
 
-/// Diagnostics mirror the hardware facts Ember needs before it can prefer direct PWM over fade-loop fallback behavior.
+/// Diagnostics mirror the hardware facts Ember needs while production dimming stays CoreBrightness-only.
 struct KeyboardBacklightDiagnostics: Equatable {
     let coreBrightnessAvailable: Bool
     let iokitKeyboardBacklightAvailable: Bool
