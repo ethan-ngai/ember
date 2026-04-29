@@ -7,18 +7,15 @@
 
 import SwiftUI
 
+/// Legacy entry view is retained for previews and tests now that the app itself lives in the menu bar.
 struct ContentView: View {
     var body: some View {
         VStack {
-            Image(systemName: "globe")
+            Image(systemName: "keyboard")
                 .imageScale(.large)
                 .foregroundStyle(.tint)
-            Text("Hello, world!")
+            Text("Ember")
         }
         .padding()
     }
-}
-
-#Preview {
-    ContentView()
 }

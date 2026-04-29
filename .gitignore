@@ -1,0 +1,21 @@
+# Xcode
+# Build generated files
+build/
+DerivedData/
+
+# User-specific settings (keeps window positions and open files private)
+# Do NOT ignore 'xcshareddata' as it contains shared schemes
+xcuserdata/
+
+# Swift Package Manager
+.swiftpm/
+.build/
+# Only ignore Package.resolved if you want to always pull the latest dependencies
+# Package.resolved
+
+# macOS System Files
+.DS_Store
+.Trashes
+
+# Sensitive information (if you use .xcconfig files for API keys)
+*.xcconfig
