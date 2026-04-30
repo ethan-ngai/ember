@@ -6,6 +6,7 @@ struct EmberPreferences: Codable, Equatable {
     var dimLevel: SubMinimumLevel
     var launchAtLogin: Bool
     var pauseOnBatterySaver: Bool
+    var advancedTuningEnabled: Bool
     var calibrationProfile: CalibrationProfile
     var preferredBackend: PreferredKeyboardBacklightBackend
     var lastKnownPWMTotalPeriod: Int?
@@ -17,6 +18,7 @@ struct EmberPreferences: Codable, Equatable {
         dimLevel: SubMinimumLevel,
         launchAtLogin: Bool,
         pauseOnBatterySaver: Bool,
+        advancedTuningEnabled: Bool,
         calibrationProfile: CalibrationProfile,
         preferredBackend: PreferredKeyboardBacklightBackend,
         lastKnownPWMTotalPeriod: Int?,
@@ -26,6 +28,7 @@ struct EmberPreferences: Codable, Equatable {
         self.dimLevel = dimLevel
         self.launchAtLogin = launchAtLogin
         self.pauseOnBatterySaver = pauseOnBatterySaver
+        self.advancedTuningEnabled = advancedTuningEnabled
         self.calibrationProfile = calibrationProfile
         self.preferredBackend = preferredBackend
         self.lastKnownPWMTotalPeriod = lastKnownPWMTotalPeriod
@@ -41,6 +44,7 @@ struct EmberPreferences: Codable, Equatable {
         dimLevel = try container.decodeIfPresent(SubMinimumLevel.self, forKey: .dimLevel) ?? defaults.dimLevel
         launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? defaults.launchAtLogin
         pauseOnBatterySaver = try container.decodeIfPresent(Bool.self, forKey: .pauseOnBatterySaver) ?? defaults.pauseOnBatterySaver
+        advancedTuningEnabled = try container.decodeIfPresent(Bool.self, forKey: .advancedTuningEnabled) ?? defaults.advancedTuningEnabled
         calibrationProfile = try container.decodeIfPresent(CalibrationProfile.self, forKey: .calibrationProfile) ?? defaults.calibrationProfile
         preferredBackend = try container.decodeIfPresent(PreferredKeyboardBacklightBackend.self, forKey: .preferredBackend) ?? defaults.preferredBackend
         lastKnownPWMTotalPeriod = try container.decodeIfPresent(Int.self, forKey: .lastKnownPWMTotalPeriod)
@@ -53,6 +57,7 @@ struct EmberPreferences: Codable, Equatable {
         dimLevel: .low,
         launchAtLogin: false,
         pauseOnBatterySaver: true,
+        advancedTuningEnabled: false,
         calibrationProfile: .legacyDefault,
         preferredBackend: .automatic,
         lastKnownPWMTotalPeriod: nil,

@@ -22,6 +22,7 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
     private let readBrightness: ReadKeyboardBrightnessFunction?
     private let readBacklightLevel: ReadKeyboardBrightnessFunction?
     private let writeBrightness: WriteKeyboardBrightnessFunction?
+    private let accessQueue = DispatchQueue(label: "com.ethanngai.ember.corebrightness", qos: .userInteractive)
 
     /// Runtime lookup keeps the private API isolated so missing symbols fail cleanly on unsupported macOS builds.
     init() {
@@ -53,11 +54,13 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
 
     /// Reads use the user-facing CoreBrightness brightness value because this is the same surface writes target.
     func getBrightness() throws -> Double {
-        guard let client, let keyboardID, let readBrightness else {
-            throw unavailable()
-        }
+        try accessQueue.sync {
+            guard let client, let keyboardID, let readBrightness else {
+                throw unavailable()
+            }
 
-        return Double(readBrightness(client, NSSelectorFromString(SelectorName.brightnessForKeyboard), keyboardID))
+            return Double(readBrightness(client, NSSelectorFromString(SelectorName.brightnessForKeyboard), keyboardID))
+        }
     }
 
     /// Direct writes commit immediately to avoid animation timers when the caller wants an absolute level.
@@ -67,32 +70,36 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
 
     /// Animated writes let Ember enter the keyboard off-fade without posting native brightness-key events.
     func setBrightness(_ value: Double, fadeSpeed: Int32) throws {
-        guard let client, let keyboardID, let writeBrightness else {
-            throw unavailable()
-        }
+        try accessQueue.sync {
+            guard let client, let keyboardID, let writeBrightness else {
+                throw unavailable()
+            }
 
-        let clamped = Float(min(max(value, 0), 1))
-        let didWrite = writeBrightness(
-            client,
-            NSSelectorFromString(SelectorName.setBrightness),
-            clamped,
-            fadeSpeed,
-            true,
-            keyboardID
-        )
+            let clamped = Float(min(max(value, 0), 1))
+            let didWrite = writeBrightness(
+                client,
+                NSSelectorFromString(SelectorName.setBrightness),
+                clamped,
+                fadeSpeed,
+                true,
+                keyboardID
+            )
 
-        guard didWrite else {
-            throw KeyboardBrightnessError.unavailable("CoreBrightness rejected the keyboard brightness write.")
+            guard didWrite else {
+                throw KeyboardBrightnessError.unavailable("CoreBrightness rejected the keyboard brightness write.")
+            }
         }
     }
 
     /// Backlight level is kept available for diagnostics and future hardware-specific tuning.
     func getBacklightLevel() throws -> Double {
-        guard let client, let keyboardID, let readBacklightLevel else {
-            throw unavailable()
-        }
+        try accessQueue.sync {
+            guard let client, let keyboardID, let readBacklightLevel else {
+                throw unavailable()
+            }
 
-        return Double(readBacklightLevel(client, NSSelectorFromString(SelectorName.backlightLevelForKeyboard), keyboardID))
+            return Double(readBacklightLevel(client, NSSelectorFromString(SelectorName.backlightLevelForKeyboard), keyboardID))
+        }
     }
 
     /// Unsupported CoreBrightness states fail visibly instead of falling back to synthetic key loops.

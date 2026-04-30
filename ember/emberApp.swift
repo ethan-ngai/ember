@@ -21,5 +21,10 @@ struct emberApp: App {
         Settings {
             PreferencesView(model: model)
         }
+
+        Window("Settings", id: "settings") {
+            PreferencesView(model: model)
+        }
+        .windowResizability(.contentSize)
     }
 }

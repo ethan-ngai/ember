@@ -3,6 +3,8 @@ import SwiftUI
 /// Preferences mirrors the menu controls for users who prefer a persistent window while tuning direct dimming.
 struct PreferencesView: View {
     @ObservedObject var model: EmberAppModel
+    @State private var isCalibrationExpanded = false
+    @State private var isDiagnosticsExpanded = false
 
     var body: some View {
         Form {
@@ -28,216 +30,6 @@ struct PreferencesView: View {
                 }
                 .pickerStyle(.segmented)
 
-                HStack {
-                    Button("Dimmer") {
-                        model.adjustCurrentLevelTiming(deltaMs: 6)
-                    }
-
-                    Button("Smoother") {
-                        model.adjustCurrentLevelTiming(deltaMs: -6)
-                    }
-
-                    Button("Reset Timing") {
-                        model.resetCurrentLevelTiming()
-                    }
-                }
-
-            }
-
-            Section("Calibration — \(model.preferences.dimLevel.displayName)") {
-                Text("""
-                    Tuning order: pick the lowest stable anchor brightness, keep anchor hold short, then \
-                    use Fade delay before reanchor as the main brightness knob (longer = dimmer). Use \
-                    Reanchor strength and Correction count/spacing to smooth the pulse. Use Cycle interval \
-                    only for stability. Add Jitter to break visible rhythm.
-                    """)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                knobSlider(
-                    title: "Anchor brightness",
-                    value: Binding(
-                        get: { model.currentLevelProfile.anchorBrightness },
-                        set: { newValue in
-                            model.updateCurrentLevelProfile { $0.anchorBrightness = newValue }
-                        }
-                    ),
-                    range: HoldProfileRange.anchorBrightness,
-                    format: { String(format: "%.4f", $0) }
-                )
-
-                knobSlider(
-                    title: "Anchor hold (ms)",
-                    value: intBinding(
-                        get: { model.currentLevelProfile.interruptDelayMs },
-                        set: { newValue in model.updateCurrentLevelProfile { profile in profile.interruptDelayMs = newValue } }
-                    ),
-                    range: doubleRange(HoldProfileRange.interruptDelayMs),
-                    step: 1,
-                    format: { String(format: "%.0f", $0) }
-                )
-
-                knobSlider(
-                    title: "Cycle interval (ms)",
-                    value: intBinding(
-                        get: { model.currentLevelProfile.correctionIntervalMs },
-                        set: { newValue in model.updateCurrentLevelProfile { profile in profile.correctionIntervalMs = newValue } }
-                    ),
-                    range: doubleRange(HoldProfileRange.correctionIntervalMs),
-                    step: 1,
-                    format: { String(format: "%.0f", $0) }
-                )
-
-                knobSlider(
-                    title: "Fade speed",
-                    value: int32Binding(
-                        get: { model.currentLevelProfile.fadeSpeed },
-                        set: { newValue in model.updateCurrentLevelProfile { profile in profile.fadeSpeed = newValue } }
-                    ),
-                    range: doubleRange(HoldProfileRange.fadeSpeed),
-                    step: 1,
-                    format: { String(format: "%.0f", $0) }
-                )
-
-                knobSlider(
-                    title: "Timer leeway (ms)",
-                    value: intBinding(
-                        get: { model.currentLevelProfile.timerLeewayMs },
-                        set: { newValue in model.updateCurrentLevelProfile { profile in profile.timerLeewayMs = newValue } }
-                    ),
-                    range: doubleRange(HoldProfileRange.timerLeewayMs),
-                    step: 1,
-                    format: { String(format: "%.0f", $0) }
-                )
-
-                knobSlider(
-                    title: "Fade delay before reanchor (ms)",
-                    value: intBinding(
-                        get: { model.currentLevelProfile.fadeDelayBeforeReanchorMs },
-                        set: { newValue in model.updateCurrentLevelProfile { profile in profile.fadeDelayBeforeReanchorMs = newValue } }
-                    ),
-                    range: doubleRange(HoldProfileRange.fadeDelayBeforeReanchorMs),
-                    step: 1,
-                    format: { String(format: "%.0f", $0) }
-                )
-
-                knobSlider(
-                    title: "Reanchor strength",
-                    value: Binding(
-                        get: { model.currentLevelProfile.reanchorStrength },
-                        set: { newValue in
-                            model.updateCurrentLevelProfile { $0.reanchorStrength = newValue }
-                        }
-                    ),
-                    range: HoldProfileRange.reanchorStrength,
-                    format: { String(format: "%.2f", $0) }
-                )
-
-                knobSlider(
-                    title: "Correction count",
-                    value: intBinding(
-                        get: { model.currentLevelProfile.correctionCount },
-                        set: { newValue in model.updateCurrentLevelProfile { profile in profile.correctionCount = newValue } }
-                    ),
-                    range: doubleRange(HoldProfileRange.correctionCount),
-                    step: 1,
-                    format: { String(format: "%.0f", $0) }
-                )
-
-                knobSlider(
-                    title: "Correction spacing (ms)",
-                    value: intBinding(
-                        get: { model.currentLevelProfile.correctionSpacingMs },
-                        set: { newValue in model.updateCurrentLevelProfile { profile in profile.correctionSpacingMs = newValue } }
-                    ),
-                    range: doubleRange(HoldProfileRange.correctionSpacingMs),
-                    step: 1,
-                    format: { String(format: "%.0f", $0) }
-                )
-
-                knobSlider(
-                    title: "Jitter (± ms)",
-                    value: intBinding(
-                        get: { model.currentLevelProfile.jitterMs },
-                        set: { newValue in model.updateCurrentLevelProfile { profile in profile.jitterMs = newValue } }
-                    ),
-                    range: doubleRange(HoldProfileRange.jitterMs),
-                    step: 1,
-                    format: { String(format: "%.0f", $0) }
-                )
-
-                Picker(
-                    "Dimming curve",
-                    selection: Binding(
-                        get: { model.currentLevelProfile.dimmingCurve },
-                        set: { newValue in model.updateCurrentLevelProfile { $0.dimmingCurve = newValue } }
-                    )
-                ) {
-                    ForEach(DimmingCurve.allCases) { curve in
-                        Text(curve.displayName).tag(curve)
-                    }
-                }
-
-                Picker(
-                    "Pulse shape",
-                    selection: Binding(
-                        get: { model.currentLevelProfile.microPulseShape },
-                        set: { newValue in model.updateCurrentLevelProfile { $0.microPulseShape = newValue } }
-                    )
-                ) {
-                    ForEach(MicroPulseShape.allCases) { shape in
-                        Text(shape.displayName).tag(shape)
-                    }
-                }
-
-                knobSlider(
-                    title: "Target average brightness",
-                    value: Binding(
-                        get: { model.currentLevelProfile.targetAverageBrightness },
-                        set: { newValue in model.updateCurrentLevelProfile { $0.targetAverageBrightness = newValue } }
-                    ),
-                    range: HoldProfileRange.targetAverageBrightness,
-                    format: { value in value == 0 ? "off" : String(format: "%.4f", value) }
-                )
-
-                knobSlider(
-                    title: "Max pulse brightness",
-                    value: Binding(
-                        get: { model.currentLevelProfile.maxPulseBrightness },
-                        set: { newValue in model.updateCurrentLevelProfile { $0.maxPulseBrightness = newValue } }
-                    ),
-                    range: HoldProfileRange.maxPulseBrightness,
-                    format: { String(format: "%.3f", $0) }
-                )
-
-                knobSlider(
-                    title: "Startup boost strength",
-                    value: Binding(
-                        get: { model.currentLevelProfile.startupBoostStrength },
-                        set: { newValue in model.updateCurrentLevelProfile { $0.startupBoostStrength = newValue } }
-                    ),
-                    range: HoldProfileRange.startupBoostStrength,
-                    format: { String(format: "%.2f×", $0) }
-                )
-
-                knobSlider(
-                    title: "Startup duration (ms)",
-                    value: intBinding(
-                        get: { model.currentLevelProfile.startupDurationMs },
-                        set: { newValue in model.updateCurrentLevelProfile { profile in profile.startupDurationMs = newValue } }
-                    ),
-                    range: doubleRange(HoldProfileRange.startupDurationMs),
-                    step: 50,
-                    format: { String(format: "%.0f", $0) }
-                )
-
-                Toggle(
-                    "Adaptive recovery",
-                    isOn: Binding(
-                        get: { model.currentLevelProfile.adaptiveRecoveryEnabled },
-                        set: { newValue in model.updateCurrentLevelProfile { $0.adaptiveRecoveryEnabled = newValue } }
-                    )
-                )
             }
 
             Section("System") {
@@ -257,6 +49,13 @@ struct PreferencesView: View {
                     )
                 )
 
+                Toggle(
+                    "Advanced Tuning",
+                    isOn: Binding(
+                        get: { model.preferences.advancedTuningEnabled },
+                        set: model.setAdvancedTuningEnabled
+                    )
+                )
             }
 
             Section("Status") {
@@ -264,32 +63,142 @@ struct PreferencesView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Diagnostics") {
-                diagnosticRow("CoreBrightness available", model.diagnostics.coreBrightnessAvailable ? "true" : "false")
-                diagnosticRow("IOKit kbd-backlight available", model.diagnostics.iokitKeyboardBacklightAvailable ? "true" : "false")
-                diagnosticRow("IOKit high-period", model.diagnostics.highPeriod.map(String.init) ?? "nil")
-                diagnosticRow("IOKit low-period", model.diagnostics.lowPeriod.map(String.init) ?? "nil")
-                diagnosticRow("IOKit enabled", model.diagnostics.enabled.map { $0 ? "1" : "0" } ?? "nil")
-                diagnosticRow("Active backend", model.diagnostics.activeBackend)
-                diagnosticRow("Current level", model.diagnostics.currentLevel.map { String(format: "%.4f", $0) } ?? "nil")
-                diagnosticRow("Is active", model.diagnostics.isActive ? "true" : "false")
-
-                HStack {
-                    Button("Refresh diagnostics") {
-                        model.refreshDiagnostics()
+            if model.preferences.advancedTuningEnabled {
+                Section("Advanced") {
+                    DisclosureGroup("Calibration - \(model.preferences.dimLevel.displayName)", isExpanded: $isCalibrationExpanded) {
+                        calibrationControls
                     }
 
-                    Button("Copy diagnostics") {
-                        model.copyDiagnostics()
+                    DisclosureGroup("Diagnostics", isExpanded: $isDiagnosticsExpanded) {
+                        diagnosticsControls
                     }
                 }
             }
         }
         .formStyle(.grouped)
         .padding()
-        .frame(width: 520, height: 1180)
+        .frame(width: 520, height: model.preferences.advancedTuningEnabled ? 760 : 420)
         .onAppear {
             model.refreshDiagnostics()
+        }
+    }
+
+    /// Advanced calibration is collapsed by default because these sliders are hardware-specific escape hatches.
+    private var calibrationControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button("Dimmer") {
+                    model.adjustCurrentLevelTiming(deltaMs: 6)
+                }
+
+                Button("Smoother") {
+                    model.adjustCurrentLevelTiming(deltaMs: -6)
+                }
+
+                Button("Reset Timing") {
+                    model.resetCurrentLevelTiming()
+                }
+            }
+
+            knobSlider(
+                title: "Anchor brightness",
+                value: Binding(
+                    get: { model.currentLevelProfile.anchorBrightness },
+                    set: { newValue in model.updateCurrentLevelProfile { $0.anchorBrightness = newValue } }
+                ),
+                range: HoldProfileRange.anchorBrightness,
+                format: { String(format: "%.4f", $0) }
+            )
+
+            knobSlider(
+                title: "Anchor hold (ms)",
+                value: intBinding(
+                    get: { model.currentLevelProfile.interruptDelayMs },
+                    set: { newValue in model.updateCurrentLevelProfile { $0.interruptDelayMs = newValue } }
+                ),
+                range: doubleRange(HoldProfileRange.interruptDelayMs),
+                step: 1,
+                format: { String(format: "%.0f", $0) }
+            )
+
+            knobSlider(
+                title: "Cycle interval (ms)",
+                value: intBinding(
+                    get: { model.currentLevelProfile.correctionIntervalMs },
+                    set: { newValue in model.updateCurrentLevelProfile { $0.correctionIntervalMs = newValue } }
+                ),
+                range: doubleRange(HoldProfileRange.correctionIntervalMs),
+                step: 1,
+                format: { String(format: "%.0f", $0) }
+            )
+
+            knobSlider(
+                title: "Fade speed",
+                value: int32Binding(
+                    get: { model.currentLevelProfile.fadeSpeed },
+                    set: { newValue in model.updateCurrentLevelProfile { $0.fadeSpeed = newValue } }
+                ),
+                range: doubleRange(HoldProfileRange.fadeSpeed),
+                step: 1,
+                format: { String(format: "%.0f", $0) }
+            )
+
+            knobSlider(
+                title: "Timer leeway (ms)",
+                value: intBinding(
+                    get: { model.currentLevelProfile.timerLeewayMs },
+                    set: { newValue in model.updateCurrentLevelProfile { $0.timerLeewayMs = newValue } }
+                ),
+                range: doubleRange(HoldProfileRange.timerLeewayMs),
+                step: 1,
+                format: { String(format: "%.0f", $0) }
+            )
+
+            knobSlider(
+                title: "Fade delay before reanchor (ms)",
+                value: intBinding(
+                    get: { model.currentLevelProfile.fadeDelayBeforeReanchorMs },
+                    set: { newValue in model.updateCurrentLevelProfile { $0.fadeDelayBeforeReanchorMs = newValue } }
+                ),
+                range: doubleRange(HoldProfileRange.fadeDelayBeforeReanchorMs),
+                step: 1,
+                format: { String(format: "%.0f", $0) }
+            )
+
+            knobSlider(
+                title: "Jitter (ms)",
+                value: intBinding(
+                    get: { model.currentLevelProfile.jitterMs },
+                    set: { newValue in model.updateCurrentLevelProfile { $0.jitterMs = newValue } }
+                ),
+                range: doubleRange(HoldProfileRange.jitterMs),
+                step: 1,
+                format: { String(format: "%.0f", $0) }
+            )
+        }
+    }
+
+    /// Diagnostics are advanced-only because they are for hardware verification, not daily control.
+    private var diagnosticsControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            diagnosticRow("CoreBrightness available", model.diagnostics.coreBrightnessAvailable ? "true" : "false")
+            diagnosticRow("IOKit kbd-backlight available", model.diagnostics.iokitKeyboardBacklightAvailable ? "true" : "false")
+            diagnosticRow("IOKit high-period", model.diagnostics.highPeriod.map(String.init) ?? "nil")
+            diagnosticRow("IOKit low-period", model.diagnostics.lowPeriod.map(String.init) ?? "nil")
+            diagnosticRow("IOKit enabled", model.diagnostics.enabled.map { $0 ? "1" : "0" } ?? "nil")
+            diagnosticRow("Active backend", model.diagnostics.activeBackend)
+            diagnosticRow("Current level", model.diagnostics.currentLevel.map { String(format: "%.4f", $0) } ?? "nil")
+            diagnosticRow("Is active", model.diagnostics.isActive ? "true" : "false")
+
+            HStack {
+                Button("Refresh diagnostics") {
+                    model.refreshDiagnostics()
+                }
+
+                Button("Copy diagnostics") {
+                    model.copyDiagnostics()
+                }
+            }
         }
     }
 

@@ -1,8 +1,12 @@
+import AppKit
 import SwiftUI
 
 /// Menu content stays compact because this is a background utility users should be able to adjust quickly.
 struct MenuBarContentView: View {
+    @Environment(\.openWindow) private var openWindow
     @ObservedObject var model: EmberAppModel
+    @State private var isCalibrationExpanded = false
+    @State private var isDiagnosticsExpanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -22,28 +26,9 @@ struct MenuBarContentView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Slider(value: dimLevelBinding, in: 0...2, step: 1)
+                Slider(value: dimLevelBinding, in: 0...Double(SubMinimumLevel.allCases.count - 1), step: 1)
 
-                HStack {
-                    Button("Dimmer") {
-                        model.adjustCurrentLevelTiming(deltaMs: 6)
-                    }
-
-                    Button("Smoother") {
-                        model.adjustCurrentLevelTiming(deltaMs: -6)
-                    }
-
-                    Spacer()
-
-                    Button("Reset") {
-                        model.resetCurrentLevelTiming()
-                    }
-                }
             }
-
-            Divider()
-
-            calibrationSection
 
             Divider()
 
@@ -63,6 +48,21 @@ struct MenuBarContentView: View {
                 )
             )
 
+            Toggle(
+                "Advanced Tuning",
+                isOn: Binding(
+                    get: { model.preferences.advancedTuningEnabled },
+                    set: model.setAdvancedTuningEnabled
+                )
+            )
+
+            Button {
+                openSettingsWindow()
+            } label: {
+                Text("Settings...")
+            }
+            .keyboardShortcut(",", modifiers: .command)
+
             HStack {
                 Spacer()
                 Button("Quit") {
@@ -70,9 +70,17 @@ struct MenuBarContentView: View {
                 }
             }
 
-            Divider()
+            if model.preferences.advancedTuningEnabled {
+                Divider()
 
-            diagnosticsSection
+                DisclosureGroup("Calibration", isExpanded: $isCalibrationExpanded) {
+                    calibrationSection
+                }
+
+                DisclosureGroup("Diagnostics", isExpanded: $isDiagnosticsExpanded) {
+                    diagnosticsSection
+                }
+            }
 
             Text(model.statusMessage)
                 .font(.caption)
@@ -84,11 +92,30 @@ struct MenuBarContentView: View {
         .padding()
     }
 
-    /// Live calibration sliders surface every fade-cycle knob so anti-flicker and low-brightness tuning is one click away.
+    /// The menu-bar agent needs explicit activation or the settings window can open behind other apps.
+    private func openSettingsWindow() {
+        openWindow(id: "settings")
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Live calibration stays tucked away because these controls are only useful while tuning hardware-specific behavior.
     private var calibrationSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Calibration — \(model.preferences.dimLevel.displayName)")
-                .font(.headline)
+            HStack {
+                Button("Dimmer") {
+                    model.adjustCurrentLevelTiming(deltaMs: 6)
+                }
+
+                Button("Smoother") {
+                    model.adjustCurrentLevelTiming(deltaMs: -6)
+                }
+
+                Spacer()
+
+                Button("Reset") {
+                    model.resetCurrentLevelTiming()
+                }
+            }
 
             knobSlider(
                 title: "Anchor brightness",
@@ -346,7 +373,7 @@ struct MenuBarContentView: View {
     private var dimLevelBinding: Binding<Double> {
         Binding(
             get: {
-                Double(SubMinimumLevel.allCases.firstIndex(of: model.preferences.dimLevel) ?? 1)
+                Double(SubMinimumLevel.allCases.firstIndex(of: model.preferences.dimLevel) ?? 3)
             },
             set: { value in
                 let index = min(max(Int(value.rounded()), 0), SubMinimumLevel.allCases.count - 1)
@@ -355,12 +382,9 @@ struct MenuBarContentView: View {
         )
     }
 
-    /// Menu diagnostics stay terse so the same fields can be copied into hardware comparison notes.
+    /// Menu diagnostics stay available only in advanced mode so normal users do not have to parse hardware state.
     private var diagnosticsSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Diagnostics")
-                .font(.headline)
-
             diagnosticRow("CoreBrightness available", model.diagnostics.coreBrightnessAvailable ? "true" : "false")
             diagnosticRow("IOKit kbd-backlight available", model.diagnostics.iokitKeyboardBacklightAvailable ? "true" : "false")
             diagnosticRow("IOKit high-period", model.diagnostics.highPeriod.map(String.init) ?? "nil")

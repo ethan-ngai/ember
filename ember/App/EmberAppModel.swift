@@ -77,12 +77,18 @@ final class EmberAppModel: ObservableObject {
     func resetCurrentLevelTiming() {
         let defaults = CalibrationProfile.legacyDefault
         switch preferences.dimLevel {
+        case .minimum:
+            preferences.calibrationProfile.minimum = defaults.minimum
+        case .ultraLow:
+            preferences.calibrationProfile.ultraLow = defaults.ultraLow
         case .veryLow:
             preferences.calibrationProfile.veryLow = defaults.veryLow
         case .low:
             preferences.calibrationProfile.low = defaults.low
         case .mediumLow:
             preferences.calibrationProfile.mediumLow = defaults.mediumLow
+        case .nearMinimum:
+            preferences.calibrationProfile.nearMinimum = defaults.nearMinimum
         }
         saveAndApply()
     }
@@ -98,6 +104,12 @@ final class EmberAppModel: ObservableObject {
     func setPauseOnBatterySaver(_ pause: Bool) {
         preferences.pauseOnBatterySaver = pause
         saveAndApply()
+    }
+
+    /// Advanced tuning stays opt-in so normal use is not dominated by hardware-debug controls.
+    func setAdvancedTuningEnabled(_ enabled: Bool) {
+        preferences.advancedTuningEnabled = enabled
+        store.save(preferences)
     }
 
     /// Diagnostics are refreshed on demand because IOKit registry state can change after sleep, unlock, or hardware resets.
@@ -156,10 +168,25 @@ final class EmberAppModel: ObservableObject {
             preferences.lastSuccessfulStrategy = .coreBrightnessFadeLoop
             store.save(preferences)
             statusMessage = "Holding \(preferences.dimLevel.displayName) (\(profile.cycleIntervalMs) ms)"
+            markDiagnosticsActive()
         } else {
             statusMessage = "CoreBrightness keyboard control unavailable"
+            refreshDiagnostics()
         }
-        refreshDiagnostics()
+    }
+
+    /// Active dimming owns the CoreBrightness hot path, so routine UI changes should not probe hardware mid-cycle.
+    private func markDiagnosticsActive() {
+        diagnostics = KeyboardBacklightDiagnostics(
+            coreBrightnessAvailable: diagnostics.coreBrightnessAvailable,
+            iokitKeyboardBacklightAvailable: diagnostics.iokitKeyboardBacklightAvailable,
+            highPeriod: diagnostics.highPeriod,
+            lowPeriod: diagnostics.lowPeriod,
+            enabled: diagnostics.enabled,
+            activeBackend: controller.activeBackendName,
+            currentLevel: diagnostics.currentLevel,
+            isActive: engine.isRunning
+        )
     }
 
     /// Low Power Mode is checked dynamically because it can change without relaunching the app.

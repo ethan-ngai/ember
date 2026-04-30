@@ -2,34 +2,83 @@ import Foundation
 
 /// User-facing dimming choices stay qualitative because tiny CoreBrightness values are hardware-dependent in practice.
 enum SubMinimumLevel: String, CaseIterable, Codable, Identifiable {
+    case minimum
+    case ultraLow
     case veryLow
     case low
     case mediumLow
+    case nearMinimum
 
     var id: String { rawValue }
 
     /// Menu labels describe perceived output without promising exact hardware brightness.
     var displayName: String {
         switch self {
+        case .minimum:
+            "Level 1"
+        case .ultraLow:
+            "Level 2"
         case .veryLow:
-            "Very Low"
+            "Level 3"
         case .low:
-            "Low"
+            "Level 4"
         case .mediumLow:
-            "Medium Low"
+            "Level 5"
+        case .nearMinimum:
+            "Level 6"
         }
     }
 
     /// Defaults seed every fade-cycle knob so calibration starts from values that work on most hardware.
     var defaultProfile: HoldProfile {
         switch self {
+        case .minimum:
+            HoldProfile(
+                interruptDelayMs: 2,
+                correctionIntervalMs: 66,
+                anchorBrightness: 1.0 / 16.0,
+                fadeSpeed: 6,
+                timerLeewayMs: 0,
+                fadeDelayBeforeReanchorMs: 38,
+                reanchorStrength: 1.0,
+                correctionCount: 0,
+                correctionSpacingMs: 12,
+                jitterMs: 0,
+                dimmingCurve: .linear,
+                startupBoostStrength: 1.0,
+                startupDurationMs: 0,
+                microPulseShape: .flat,
+                targetAverageBrightness: 0,
+                maxPulseBrightness: 1.0,
+                adaptiveRecoveryEnabled: false
+            )
+        case .ultraLow:
+            HoldProfile(
+                interruptDelayMs: 2,
+                correctionIntervalMs: 58,
+                anchorBrightness: 1.0 / 16.0,
+                fadeSpeed: 5,
+                timerLeewayMs: 0,
+                fadeDelayBeforeReanchorMs: 34,
+                reanchorStrength: 1.0,
+                correctionCount: 0,
+                correctionSpacingMs: 12,
+                jitterMs: 0,
+                dimmingCurve: .linear,
+                startupBoostStrength: 1.0,
+                startupDurationMs: 0,
+                microPulseShape: .flat,
+                targetAverageBrightness: 0,
+                maxPulseBrightness: 1.0,
+                adaptiveRecoveryEnabled: false
+            )
         case .veryLow:
             HoldProfile(
                 interruptDelayMs: 2,
                 correctionIntervalMs: 50,
                 anchorBrightness: 1.0 / 16.0,
                 fadeSpeed: 5,
-                timerLeewayMs: 1,
+                timerLeewayMs: 0,
                 fadeDelayBeforeReanchorMs: 30,
                 reanchorStrength: 1.0,
                 correctionCount: 0,
@@ -49,7 +98,7 @@ enum SubMinimumLevel: String, CaseIterable, Codable, Identifiable {
                 correctionIntervalMs: 42,
                 anchorBrightness: 1.0 / 16.0,
                 fadeSpeed: 4,
-                timerLeewayMs: 1,
+                timerLeewayMs: 0,
                 fadeDelayBeforeReanchorMs: 24,
                 reanchorStrength: 1.0,
                 correctionCount: 0,
@@ -69,8 +118,28 @@ enum SubMinimumLevel: String, CaseIterable, Codable, Identifiable {
                 correctionIntervalMs: 34,
                 anchorBrightness: 1.0 / 16.0,
                 fadeSpeed: 3,
-                timerLeewayMs: 1,
+                timerLeewayMs: 0,
                 fadeDelayBeforeReanchorMs: 18,
+                reanchorStrength: 1.0,
+                correctionCount: 0,
+                correctionSpacingMs: 12,
+                jitterMs: 0,
+                dimmingCurve: .linear,
+                startupBoostStrength: 1.0,
+                startupDurationMs: 0,
+                microPulseShape: .flat,
+                targetAverageBrightness: 0,
+                maxPulseBrightness: 1.0,
+                adaptiveRecoveryEnabled: false
+            )
+        case .nearMinimum:
+            HoldProfile(
+                interruptDelayMs: 3,
+                correctionIntervalMs: 26,
+                anchorBrightness: 1.0 / 16.0,
+                fadeSpeed: 2,
+                timerLeewayMs: 0,
+                fadeDelayBeforeReanchorMs: 14,
                 reanchorStrength: 1.0,
                 correctionCount: 0,
                 correctionSpacingMs: 12,
@@ -348,7 +417,7 @@ extension CalibrationProfile {
     /// Saved timing feeds the live fade cycle so tuning survives relaunches and hardware differences.
     func fadeProfile(for level: SubMinimumLevel) -> CoreBrightnessFadeProfile {
         let storedProfile = profile(for: level)
-        // Fast legacy cadences below the slider minimum migrate to defaults so old preferences become usable again.
+        // Fast cadences can look like ordinary minimum brightness because the off animation never settles.
         let profile = storedProfile.correctionIntervalMs < HoldProfileRange.correctionIntervalMs.lowerBound
             ? level.defaultProfile
             : storedProfile
@@ -391,12 +460,18 @@ extension CalibrationProfile {
 
     private mutating func mutate(level: SubMinimumLevel, transform: (inout HoldProfile) -> Void) {
         switch level {
+        case .minimum:
+            transform(&minimum)
+        case .ultraLow:
+            transform(&ultraLow)
         case .veryLow:
             transform(&veryLow)
         case .low:
             transform(&low)
         case .mediumLow:
             transform(&mediumLow)
+        case .nearMinimum:
+            transform(&nearMinimum)
         }
         calibratedAt = Date()
     }
@@ -409,28 +484,71 @@ private func clamp<T: Comparable>(_ value: T, to range: ClosedRange<T>) -> T {
 
 /// Persisted calibration is retained only so users upgrading from timing-loop builds keep a readable preference record.
 struct CalibrationProfile: Codable, Equatable {
+    var minimum: HoldProfile
+    var ultraLow: HoldProfile
     var veryLow: HoldProfile
     var low: HoldProfile
     var mediumLow: HoldProfile
+    var nearMinimum: HoldProfile
     var calibratedAt: Date?
 
     /// A stable default lets older preference blobs decode without reintroducing calibration UI.
     static let legacyDefault = CalibrationProfile(
+        minimum: SubMinimumLevel.minimum.defaultProfile,
+        ultraLow: SubMinimumLevel.ultraLow.defaultProfile,
         veryLow: SubMinimumLevel.veryLow.defaultProfile,
         low: SubMinimumLevel.low.defaultProfile,
         mediumLow: SubMinimumLevel.mediumLow.defaultProfile,
+        nearMinimum: SubMinimumLevel.nearMinimum.defaultProfile,
         calibratedAt: nil
     )
+
+    /// Explicit construction keeps six-level defaults readable and keeps tests independent of Codable details.
+    init(
+        minimum: HoldProfile,
+        ultraLow: HoldProfile,
+        veryLow: HoldProfile,
+        low: HoldProfile,
+        mediumLow: HoldProfile,
+        nearMinimum: HoldProfile,
+        calibratedAt: Date?
+    ) {
+        self.minimum = minimum
+        self.ultraLow = ultraLow
+        self.veryLow = veryLow
+        self.low = low
+        self.mediumLow = mediumLow
+        self.nearMinimum = nearMinimum
+        self.calibratedAt = calibratedAt
+    }
+
+    /// Decoding fills newly added presets so older three-level preference blobs do not reset unrelated settings.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        minimum = try container.decodeIfPresent(HoldProfile.self, forKey: .minimum) ?? SubMinimumLevel.minimum.defaultProfile
+        ultraLow = try container.decodeIfPresent(HoldProfile.self, forKey: .ultraLow) ?? SubMinimumLevel.ultraLow.defaultProfile
+        veryLow = try container.decodeIfPresent(HoldProfile.self, forKey: .veryLow) ?? SubMinimumLevel.veryLow.defaultProfile
+        low = try container.decodeIfPresent(HoldProfile.self, forKey: .low) ?? SubMinimumLevel.low.defaultProfile
+        mediumLow = try container.decodeIfPresent(HoldProfile.self, forKey: .mediumLow) ?? SubMinimumLevel.mediumLow.defaultProfile
+        nearMinimum = try container.decodeIfPresent(HoldProfile.self, forKey: .nearMinimum) ?? SubMinimumLevel.nearMinimum.defaultProfile
+        calibratedAt = try container.decodeIfPresent(Date.self, forKey: .calibratedAt)
+    }
 
     /// Level lookup is retained for migration/debug tooling that may inspect old timing profiles.
     func profile(for level: SubMinimumLevel) -> HoldProfile {
         switch level {
+        case .minimum:
+            minimum
+        case .ultraLow:
+            ultraLow
         case .veryLow:
             veryLow
         case .low:
             low
         case .mediumLow:
             mediumLow
+        case .nearMinimum:
+            nearMinimum
         }
     }
 }

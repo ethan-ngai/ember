@@ -11,7 +11,7 @@ struct emberTests {
         let profile = SubMinimumLevel.mediumLow.coreBrightnessFadeProfile
 
         #expect(profile.timerIntervalMs == 34)
-        #expect(profile.timerLeewayMs == 1)
+        #expect(profile.timerLeewayMs == 0)
         #expect(profile.anchorHoldIntervalMs == 3)
         #expect(profile.fadeSpeed == 3)
         #expect(engine.start(profile: profile))
@@ -26,8 +26,28 @@ struct emberTests {
         #expect(backend.writes.last?.value == 0.5)
     }
 
-    @Test func savedFastCadenceProfilesMigrateToFadeWindowDefaults() {
-        func stale(interruptDelay: Int, correction: Int) -> HoldProfile {
+    @Test @MainActor func runningProfileUpdatesDoNotReflashAnchorImmediately() async throws {
+        let backend = RecordingBrightnessBackend(initialBrightness: 0.5)
+        let engine = SubMinimumEngine(controller: backend)
+
+        let originalProfile = SubMinimumLevel.low.coreBrightnessFadeProfile
+        let updatedProfile = SubMinimumLevel.mediumLow.coreBrightnessFadeProfile
+
+        #expect(engine.start(profile: originalProfile))
+        try await Task.sleep(for: .milliseconds(10))
+        let writesBeforeUpdate = backend.writes
+
+        #expect(engine.start(profile: updatedProfile))
+        let writesAfterUpdate = backend.writes
+
+        #expect(writesAfterUpdate.count == writesBeforeUpdate.count)
+        #expect(writesAfterUpdate.last?.value != updatedProfile.anchorBrightness)
+
+        engine.stop()
+    }
+
+    @Test func shippedProfilesRestoreKnownSubZeroCadenceDefaults() {
+        func stored(interruptDelay: Int, correction: Int) -> HoldProfile {
             HoldProfile(
                 interruptDelayMs: interruptDelay,
                 correctionIntervalMs: correction,
@@ -50,15 +70,30 @@ struct emberTests {
         }
 
         let staleProfile = CalibrationProfile(
-            veryLow: stale(interruptDelay: 1, correction: 16),
-            low: stale(interruptDelay: 2, correction: 14),
-            mediumLow: stale(interruptDelay: 3, correction: 12),
+            minimum: SubMinimumLevel.minimum.defaultProfile,
+            ultraLow: SubMinimumLevel.ultraLow.defaultProfile,
+            veryLow: stored(interruptDelay: 1, correction: 16),
+            low: stored(interruptDelay: 2, correction: 14),
+            mediumLow: stored(interruptDelay: 3, correction: 12),
+            nearMinimum: SubMinimumLevel.nearMinimum.defaultProfile,
             calibratedAt: Date()
         )
 
+        #expect(staleProfile.fadeProfile(for: .minimum).timerIntervalMs == 66)
+        #expect(staleProfile.fadeProfile(for: .ultraLow).timerIntervalMs == 58)
         #expect(staleProfile.fadeProfile(for: .veryLow).timerIntervalMs == 50)
         #expect(staleProfile.fadeProfile(for: .low).timerIntervalMs == 42)
         #expect(staleProfile.fadeProfile(for: .mediumLow).timerIntervalMs == 34)
+        #expect(staleProfile.fadeProfile(for: .nearMinimum).timerIntervalMs == 26)
+    }
+
+    @Test func shippedPresetsUseEqualCycleDeltas() {
+        let intervals = SubMinimumLevel.allCases.map { $0.coreBrightnessFadeProfile.timerIntervalMs }
+        let deltas = zip(intervals, intervals.dropFirst()).map { $0 - $1 }
+
+        #expect(intervals == [66, 58, 50, 42, 34, 26])
+        #expect(deltas.allSatisfy { $0 == 8 })
+        #expect(SubMinimumLevel.allCases.allSatisfy { $0.coreBrightnessFadeProfile.jitterMs == 0 })
     }
 
     @Test func fadeProfileExpandsTimerToFitMidCycleCorrections() {
@@ -126,8 +161,14 @@ struct emberTests {
 
 /// Recording writes exposes cadence regressions without touching real keyboard brightness in tests.
 private final class RecordingBrightnessBackend: KeyboardBrightnessBackend {
-    private(set) var writes: [(value: Double, fadeSpeed: Int32)] = []
+    private let lock = NSLock()
+    private var recordedWrites: [(value: Double, fadeSpeed: Int32)] = []
     private var brightness: Double
+    var writes: [(value: Double, fadeSpeed: Int32)] {
+        lock.withLock {
+            recordedWrites
+        }
+    }
 
     /// Tests need a stable restore point so stop behavior can be asserted.
     init(initialBrightness: Double) {
@@ -136,7 +177,9 @@ private final class RecordingBrightnessBackend: KeyboardBrightnessBackend {
 
     /// Reads return the last known value because the engine only needs the pre-enable restore level.
     func getBrightness() throws -> Double {
-        brightness
+        lock.withLock {
+            brightness
+        }
     }
 
     /// Immediate writes are represented with fade speed zero, matching CoreBrightnessBackend.
@@ -146,7 +189,9 @@ private final class RecordingBrightnessBackend: KeyboardBrightnessBackend {
 
     /// Recording the fade speed proves the engine is using the animated CoreBrightness off path.
     func setBrightness(_ value: Double, fadeSpeed: Int32) throws {
-        brightness = value
-        writes.append((value, fadeSpeed))
+        lock.withLock {
+            brightness = value
+            recordedWrites.append((value, fadeSpeed))
+        }
     }
 }
