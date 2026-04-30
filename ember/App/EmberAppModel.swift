@@ -32,7 +32,11 @@ final class EmberAppModel: ObservableObject {
         self.store = store
         self.controller = controller
         self.probe = probe
-        self.preferences = store.load()
+        // Hardware tuning is volatile enough that stale local profiles can hide whether the shipped timing actually works.
+        var loadedPreferences = store.load()
+        loadedPreferences.calibrationProfile = .legacyDefault
+        self.preferences = loadedPreferences
+        store.save(loadedPreferences)
 
         installSystemObservers()
         applyLaunchAtLogin(preferences.launchAtLogin)
@@ -49,6 +53,37 @@ final class EmberAppModel: ObservableObject {
     /// Dim level changes restart the CoreBrightness fade cadence without using native key events.
     func setDimLevel(_ level: SubMinimumLevel) {
         preferences.dimLevel = level
+        saveAndApply()
+    }
+
+    /// Longer off windows make the result dimmer; shorter windows reduce visible flicker on sensitive hardware.
+    func adjustCurrentLevelTiming(deltaMs: Int) {
+        preferences.calibrationProfile.adjustCycle(for: preferences.dimLevel, deltaMs: deltaMs)
+        saveAndApply()
+    }
+
+    /// Direct knob updates let the Preferences sliders adjust each fade-cycle parameter for the active level.
+    func updateCurrentLevelProfile(_ transform: (inout HoldProfile) -> Void) {
+        preferences.calibrationProfile.updateProfile(for: preferences.dimLevel, transform)
+        saveAndApply()
+    }
+
+    /// Convenience accessor mirrors the live engine's knobs so the Preferences sliders bind directly.
+    var currentLevelProfile: HoldProfile {
+        preferences.calibrationProfile.profile(for: preferences.dimLevel)
+    }
+
+    /// Resetting the current level is a quick escape hatch while tuning the CoreBrightness fade window.
+    func resetCurrentLevelTiming() {
+        let defaults = CalibrationProfile.legacyDefault
+        switch preferences.dimLevel {
+        case .veryLow:
+            preferences.calibrationProfile.veryLow = defaults.veryLow
+        case .low:
+            preferences.calibrationProfile.low = defaults.low
+        case .mediumLow:
+            preferences.calibrationProfile.mediumLow = defaults.mediumLow
+        }
         saveAndApply()
     }
 
@@ -116,10 +151,11 @@ final class EmberAppModel: ObservableObject {
             return
         }
 
-        if engine.start(level: preferences.dimLevel) {
+        let profile = preferences.calibrationProfile.fadeProfile(for: preferences.dimLevel)
+        if engine.start(profile: profile) {
             preferences.lastSuccessfulStrategy = .coreBrightnessFadeLoop
             store.save(preferences)
-            statusMessage = "Holding \(preferences.dimLevel.displayName)"
+            statusMessage = "Holding \(preferences.dimLevel.displayName) (\(profile.cycleIntervalMs) ms)"
         } else {
             statusMessage = "CoreBrightness keyboard control unavailable"
         }
