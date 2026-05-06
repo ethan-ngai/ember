@@ -10,10 +10,10 @@ struct emberTests {
 
         let profile = SubMinimumLevel.mediumLow.coreBrightnessFadeProfile
 
-        #expect(profile.timerIntervalMs == 34)
+        #expect(profile.timerIntervalMs == 47)
         #expect(profile.timerLeewayMs == 0)
-        #expect(profile.anchorHoldIntervalMs == 3)
-        #expect(profile.fadeSpeed == 3)
+        #expect(profile.anchorHoldIntervalMs == 2)
+        #expect(profile.fadeSpeed == 4)
         #expect(engine.start(profile: profile))
         #expect(backend.writes.count == 1)
         #expect(backend.writes.first?.value == profile.anchorBrightness)
@@ -76,24 +76,47 @@ struct emberTests {
             low: stored(interruptDelay: 2, correction: 14),
             mediumLow: stored(interruptDelay: 3, correction: 12),
             nearMinimum: SubMinimumLevel.nearMinimum.defaultProfile,
+            level7: SubMinimumLevel.level7.defaultProfile,
+            level8: SubMinimumLevel.level8.defaultProfile,
+            level9: SubMinimumLevel.level9.defaultProfile,
+            level10: SubMinimumLevel.level10.defaultProfile,
             calibratedAt: Date()
         )
 
         #expect(staleProfile.fadeProfile(for: .minimum).timerIntervalMs == 66)
-        #expect(staleProfile.fadeProfile(for: .ultraLow).timerIntervalMs == 58)
-        #expect(staleProfile.fadeProfile(for: .veryLow).timerIntervalMs == 50)
-        #expect(staleProfile.fadeProfile(for: .low).timerIntervalMs == 42)
-        #expect(staleProfile.fadeProfile(for: .mediumLow).timerIntervalMs == 34)
-        #expect(staleProfile.fadeProfile(for: .nearMinimum).timerIntervalMs == 26)
+        #expect(staleProfile.fadeProfile(for: .ultraLow).timerIntervalMs == 61)
+        #expect(staleProfile.fadeProfile(for: .veryLow).timerIntervalMs == 57)
+        #expect(staleProfile.fadeProfile(for: .low).timerIntervalMs == 52)
+        #expect(staleProfile.fadeProfile(for: .mediumLow).timerIntervalMs == 47)
+        #expect(staleProfile.fadeProfile(for: .nearMinimum).timerIntervalMs == 43)
+        #expect(staleProfile.fadeProfile(for: .level10).timerIntervalMs == 24)
     }
 
-    @Test func shippedPresetsUseEqualCycleDeltas() {
+    @Test func shippedPresetsUseTenSmoothCycleSteps() {
         let intervals = SubMinimumLevel.allCases.map { $0.coreBrightnessFadeProfile.timerIntervalMs }
         let deltas = zip(intervals, intervals.dropFirst()).map { $0 - $1 }
 
-        #expect(intervals == [66, 58, 50, 42, 34, 26])
-        #expect(deltas.allSatisfy { $0 == 8 })
+        #expect(intervals == [66, 61, 57, 52, 47, 43, 38, 33, 29, 24])
+        #expect(intervals.first == 66)
+        #expect(intervals.last == HoldProfileRange.correctionIntervalMs.lowerBound)
+        #expect(deltas.allSatisfy { $0 == 4 || $0 == 5 })
+        #expect(SubMinimumLevel.level8.coreBrightnessFadeProfile.anchorHoldIntervalMs == 7)
+        #expect(SubMinimumLevel.level9.coreBrightnessFadeProfile.anchorHoldIntervalMs == 10)
+        #expect(SubMinimumLevel.level10.coreBrightnessFadeProfile.anchorHoldIntervalMs == 14)
         #expect(SubMinimumLevel.allCases.allSatisfy { $0.coreBrightnessFadeProfile.jitterMs == 0 })
+    }
+
+    @Test func continuousSliderInterpolatesBetweenDarkestAndNativeMinimumAdjacentTop() {
+        let darkest = CalibrationProfile.legacyDefault.fadeProfile(forPosition: 0)
+        let middle = CalibrationProfile.legacyDefault.fadeProfile(forPosition: 0.5)
+        let brightest = CalibrationProfile.legacyDefault.fadeProfile(forPosition: 1)
+
+        #expect(darkest.timerIntervalMs == 66)
+        #expect(darkest.anchorHoldIntervalMs == 2)
+        #expect(middle.timerIntervalMs < darkest.timerIntervalMs)
+        #expect(middle.timerIntervalMs > brightest.timerIntervalMs)
+        #expect(brightest.timerIntervalMs == 24)
+        #expect(brightest.anchorHoldIntervalMs == 14)
     }
 
     @Test func fadeProfileExpandsTimerToFitMidCycleCorrections() {
@@ -106,8 +129,8 @@ struct emberTests {
         }
 
         let fade = calibration.fadeProfile(for: .mediumLow)
-        // anchorHold(3) + fadeDelay(30) + (3-1)*10 + 4 = 57; cycleInterval default = 34, so timer must widen.
-        #expect(fade.timerIntervalMs == 57)
+        // anchorHold(2) + fadeDelay(30) + (3-1)*10 + 4 = 56; cycleInterval default = 47, so timer must widen.
+        #expect(fade.timerIntervalMs == 56)
     }
 
     @Test func correctionLevelHonorsTargetAverageShapeAndPulseCap() {

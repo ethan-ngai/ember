@@ -8,151 +8,93 @@ enum SubMinimumLevel: String, CaseIterable, Codable, Identifiable {
     case low
     case mediumLow
     case nearMinimum
+    case level7
+    case level8
+    case level9
+    case level10
 
     var id: String { rawValue }
 
     /// Menu labels describe perceived output without promising exact hardware brightness.
     var displayName: String {
-        switch self {
-        case .minimum:
-            "Level 1"
-        case .ultraLow:
-            "Level 2"
-        case .veryLow:
-            "Level 3"
-        case .low:
-            "Level 4"
-        case .mediumLow:
-            "Level 5"
-        case .nearMinimum:
-            "Level 6"
-        }
+        "Level \(presetIndex + 1)"
     }
 
     /// Defaults seed every fade-cycle knob so calibration starts from values that work on most hardware.
     var defaultProfile: HoldProfile {
-        switch self {
-        case .minimum:
-            HoldProfile(
-                interruptDelayMs: 2,
-                correctionIntervalMs: 66,
-                anchorBrightness: 1.0 / 16.0,
-                fadeSpeed: 6,
-                timerLeewayMs: 0,
-                fadeDelayBeforeReanchorMs: 38,
-                reanchorStrength: 1.0,
-                correctionCount: 0,
-                correctionSpacingMs: 12,
-                jitterMs: 0,
-                dimmingCurve: .linear,
-                startupBoostStrength: 1.0,
-                startupDurationMs: 0,
-                microPulseShape: .flat,
-                targetAverageBrightness: 0,
-                maxPulseBrightness: 1.0,
-                adaptiveRecoveryEnabled: false
+        let preset = Self.presets[presetIndex]
+        return Self.makeProfile(
+            preset: preset
+        )
+    }
+
+    /// Interpolated defaults let the menu slider move continuously while still anchoring to tested presets.
+    static func defaultProfile(for position: Double) -> HoldProfile {
+        let clamped = min(max(position, 0), 1)
+        let scaledPosition = clamped * Double(presets.count - 1)
+        let lowerIndex = min(max(Int(floor(scaledPosition)), 0), presets.count - 1)
+        let upperIndex = min(lowerIndex + 1, presets.count - 1)
+        let fraction = scaledPosition - Double(lowerIndex)
+        let lower = presets[lowerIndex]
+        let upper = presets[upperIndex]
+
+        return makeProfile(
+            preset: (
+                cycleMs: interpolate(lower.cycleMs, upper.cycleMs, fraction: fraction),
+                anchorHoldMs: interpolate(lower.anchorHoldMs, upper.anchorHoldMs, fraction: fraction),
+                fadeSpeed: Int32(interpolate(Int(lower.fadeSpeed), Int(upper.fadeSpeed), fraction: fraction)),
+                fadeDelayBeforeReanchorMs: interpolate(lower.fadeDelayBeforeReanchorMs, upper.fadeDelayBeforeReanchorMs, fraction: fraction)
             )
-        case .ultraLow:
-            HoldProfile(
-                interruptDelayMs: 2,
-                correctionIntervalMs: 58,
-                anchorBrightness: 1.0 / 16.0,
-                fadeSpeed: 5,
-                timerLeewayMs: 0,
-                fadeDelayBeforeReanchorMs: 34,
-                reanchorStrength: 1.0,
-                correctionCount: 0,
-                correctionSpacingMs: 12,
-                jitterMs: 0,
-                dimmingCurve: .linear,
-                startupBoostStrength: 1.0,
-                startupDurationMs: 0,
-                microPulseShape: .flat,
-                targetAverageBrightness: 0,
-                maxPulseBrightness: 1.0,
-                adaptiveRecoveryEnabled: false
-            )
-        case .veryLow:
-            HoldProfile(
-                interruptDelayMs: 2,
-                correctionIntervalMs: 50,
-                anchorBrightness: 1.0 / 16.0,
-                fadeSpeed: 5,
-                timerLeewayMs: 0,
-                fadeDelayBeforeReanchorMs: 30,
-                reanchorStrength: 1.0,
-                correctionCount: 0,
-                correctionSpacingMs: 12,
-                jitterMs: 0,
-                dimmingCurve: .linear,
-                startupBoostStrength: 1.0,
-                startupDurationMs: 0,
-                microPulseShape: .flat,
-                targetAverageBrightness: 0,
-                maxPulseBrightness: 1.0,
-                adaptiveRecoveryEnabled: false
-            )
-        case .low:
-            HoldProfile(
-                interruptDelayMs: 2,
-                correctionIntervalMs: 42,
-                anchorBrightness: 1.0 / 16.0,
-                fadeSpeed: 4,
-                timerLeewayMs: 0,
-                fadeDelayBeforeReanchorMs: 24,
-                reanchorStrength: 1.0,
-                correctionCount: 0,
-                correctionSpacingMs: 12,
-                jitterMs: 0,
-                dimmingCurve: .linear,
-                startupBoostStrength: 1.0,
-                startupDurationMs: 0,
-                microPulseShape: .flat,
-                targetAverageBrightness: 0,
-                maxPulseBrightness: 1.0,
-                adaptiveRecoveryEnabled: false
-            )
-        case .mediumLow:
-            HoldProfile(
-                interruptDelayMs: 3,
-                correctionIntervalMs: 34,
-                anchorBrightness: 1.0 / 16.0,
-                fadeSpeed: 3,
-                timerLeewayMs: 0,
-                fadeDelayBeforeReanchorMs: 18,
-                reanchorStrength: 1.0,
-                correctionCount: 0,
-                correctionSpacingMs: 12,
-                jitterMs: 0,
-                dimmingCurve: .linear,
-                startupBoostStrength: 1.0,
-                startupDurationMs: 0,
-                microPulseShape: .flat,
-                targetAverageBrightness: 0,
-                maxPulseBrightness: 1.0,
-                adaptiveRecoveryEnabled: false
-            )
-        case .nearMinimum:
-            HoldProfile(
-                interruptDelayMs: 3,
-                correctionIntervalMs: 26,
-                anchorBrightness: 1.0 / 16.0,
-                fadeSpeed: 2,
-                timerLeewayMs: 0,
-                fadeDelayBeforeReanchorMs: 14,
-                reanchorStrength: 1.0,
-                correctionCount: 0,
-                correctionSpacingMs: 12,
-                jitterMs: 0,
-                dimmingCurve: .linear,
-                startupBoostStrength: 1.0,
-                startupDurationMs: 0,
-                microPulseShape: .flat,
-                targetAverageBrightness: 0,
-                maxPulseBrightness: 1.0,
-                adaptiveRecoveryEnabled: false
-            )
-        }
+        )
+    }
+
+    /// Shared construction keeps discrete picker anchors and continuous slider output behaviorally identical.
+    private static func makeProfile(
+        preset: (cycleMs: Int, anchorHoldMs: Int, fadeSpeed: Int32, fadeDelayBeforeReanchorMs: Int)
+    ) -> HoldProfile {
+        HoldProfile(
+            interruptDelayMs: preset.anchorHoldMs,
+            correctionIntervalMs: preset.cycleMs,
+            anchorBrightness: 1.0 / 16.0,
+            fadeSpeed: preset.fadeSpeed,
+            timerLeewayMs: 0,
+            fadeDelayBeforeReanchorMs: preset.fadeDelayBeforeReanchorMs,
+            reanchorStrength: 1.0,
+            correctionCount: 0,
+            correctionSpacingMs: 12,
+            jitterMs: 0,
+            dimmingCurve: .linear,
+            startupBoostStrength: 1.0,
+            startupDurationMs: 0,
+            microPulseShape: .flat,
+            targetAverageBrightness: 0,
+            maxPulseBrightness: 1.0,
+            adaptiveRecoveryEnabled: false
+        )
+    }
+
+    /// Preset index is the stable bridge between user-facing slider position and hardware timing.
+    private var presetIndex: Int {
+        Self.allCases.firstIndex(of: self) ?? 0
+    }
+
+    /// Ten anchors keep picker choices readable while the slider interpolates between them.
+    private static let presets: [(cycleMs: Int, anchorHoldMs: Int, fadeSpeed: Int32, fadeDelayBeforeReanchorMs: Int)] = [
+        (66, 2, 6, 38),
+        (61, 2, 6, 35),
+        (57, 2, 5, 32),
+        (52, 2, 5, 29),
+        (47, 2, 4, 26),
+        (43, 2, 4, 23),
+        (38, 4, 3, 20),
+        (33, 7, 3, 16),
+        (29, 10, 2, 9),
+        (24, 14, 2, 2),
+    ]
+
+    /// Rounded interpolation is deliberate because CoreBrightness timing knobs are millisecond/integer based.
+    private static func interpolate(_ lower: Int, _ upper: Int, fraction: Double) -> Int {
+        Int((Double(lower) + (Double(upper - lower) * fraction)).rounded())
     }
 }
 
@@ -422,6 +364,16 @@ extension CalibrationProfile {
             ? level.defaultProfile
             : storedProfile
 
+        return fadeProfile(from: profile)
+    }
+
+    /// Continuous slider positions interpolate defaults instead of mutating each saved preset.
+    func fadeProfile(forPosition position: Double) -> CoreBrightnessFadeProfile {
+        fadeProfile(from: SubMinimumLevel.defaultProfile(for: position))
+    }
+
+    /// Shared conversion keeps discrete and continuous profiles clamped through the same engine contract.
+    private func fadeProfile(from profile: HoldProfile) -> CoreBrightnessFadeProfile {
         return CoreBrightnessFadeProfile(
             anchorBrightness: clamp(profile.anchorBrightness, to: HoldProfileRange.anchorBrightness),
             anchorHoldMs: clamp(profile.interruptDelayMs, to: HoldProfileRange.interruptDelayMs),
@@ -472,6 +424,14 @@ extension CalibrationProfile {
             transform(&mediumLow)
         case .nearMinimum:
             transform(&nearMinimum)
+        case .level7:
+            transform(&level7)
+        case .level8:
+            transform(&level8)
+        case .level9:
+            transform(&level9)
+        case .level10:
+            transform(&level10)
         }
         calibratedAt = Date()
     }
@@ -490,6 +450,10 @@ struct CalibrationProfile: Codable, Equatable {
     var low: HoldProfile
     var mediumLow: HoldProfile
     var nearMinimum: HoldProfile
+    var level7: HoldProfile
+    var level8: HoldProfile
+    var level9: HoldProfile
+    var level10: HoldProfile
     var calibratedAt: Date?
 
     /// A stable default lets older preference blobs decode without reintroducing calibration UI.
@@ -500,10 +464,14 @@ struct CalibrationProfile: Codable, Equatable {
         low: SubMinimumLevel.low.defaultProfile,
         mediumLow: SubMinimumLevel.mediumLow.defaultProfile,
         nearMinimum: SubMinimumLevel.nearMinimum.defaultProfile,
+        level7: SubMinimumLevel.level7.defaultProfile,
+        level8: SubMinimumLevel.level8.defaultProfile,
+        level9: SubMinimumLevel.level9.defaultProfile,
+        level10: SubMinimumLevel.level10.defaultProfile,
         calibratedAt: nil
     )
 
-    /// Explicit construction keeps six-level defaults readable and keeps tests independent of Codable details.
+    /// Explicit construction keeps ten-level defaults readable and keeps tests independent of Codable details.
     init(
         minimum: HoldProfile,
         ultraLow: HoldProfile,
@@ -511,6 +479,10 @@ struct CalibrationProfile: Codable, Equatable {
         low: HoldProfile,
         mediumLow: HoldProfile,
         nearMinimum: HoldProfile,
+        level7: HoldProfile,
+        level8: HoldProfile,
+        level9: HoldProfile,
+        level10: HoldProfile,
         calibratedAt: Date?
     ) {
         self.minimum = minimum
@@ -519,6 +491,10 @@ struct CalibrationProfile: Codable, Equatable {
         self.low = low
         self.mediumLow = mediumLow
         self.nearMinimum = nearMinimum
+        self.level7 = level7
+        self.level8 = level8
+        self.level9 = level9
+        self.level10 = level10
         self.calibratedAt = calibratedAt
     }
 
@@ -531,6 +507,10 @@ struct CalibrationProfile: Codable, Equatable {
         low = try container.decodeIfPresent(HoldProfile.self, forKey: .low) ?? SubMinimumLevel.low.defaultProfile
         mediumLow = try container.decodeIfPresent(HoldProfile.self, forKey: .mediumLow) ?? SubMinimumLevel.mediumLow.defaultProfile
         nearMinimum = try container.decodeIfPresent(HoldProfile.self, forKey: .nearMinimum) ?? SubMinimumLevel.nearMinimum.defaultProfile
+        level7 = try container.decodeIfPresent(HoldProfile.self, forKey: .level7) ?? SubMinimumLevel.level7.defaultProfile
+        level8 = try container.decodeIfPresent(HoldProfile.self, forKey: .level8) ?? SubMinimumLevel.level8.defaultProfile
+        level9 = try container.decodeIfPresent(HoldProfile.self, forKey: .level9) ?? SubMinimumLevel.level9.defaultProfile
+        level10 = try container.decodeIfPresent(HoldProfile.self, forKey: .level10) ?? SubMinimumLevel.level10.defaultProfile
         calibratedAt = try container.decodeIfPresent(Date.self, forKey: .calibratedAt)
     }
 
@@ -549,6 +529,14 @@ struct CalibrationProfile: Codable, Equatable {
             mediumLow
         case .nearMinimum:
             nearMinimum
+        case .level7:
+            level7
+        case .level8:
+            level8
+        case .level9:
+            level9
+        case .level10:
+            level10
         }
     }
 }

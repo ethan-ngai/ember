@@ -53,6 +53,15 @@ final class EmberAppModel: ObservableObject {
     /// Dim level changes restart the CoreBrightness fade cadence without using native key events.
     func setDimLevel(_ level: SubMinimumLevel) {
         preferences.dimLevel = level
+        preferences.dimLevelPosition = EmberPreferences.position(for: level)
+        saveAndApply()
+    }
+
+    /// Continuous level changes interpolate between preset anchors while keeping the nearest label readable.
+    func setDimLevelPosition(_ position: Double) {
+        let clamped = min(max(position, 0), 1)
+        preferences.dimLevelPosition = clamped
+        preferences.dimLevel = EmberPreferences.nearestLevel(for: clamped)
         saveAndApply()
     }
 
@@ -89,6 +98,14 @@ final class EmberAppModel: ObservableObject {
             preferences.calibrationProfile.mediumLow = defaults.mediumLow
         case .nearMinimum:
             preferences.calibrationProfile.nearMinimum = defaults.nearMinimum
+        case .level7:
+            preferences.calibrationProfile.level7 = defaults.level7
+        case .level8:
+            preferences.calibrationProfile.level8 = defaults.level8
+        case .level9:
+            preferences.calibrationProfile.level9 = defaults.level9
+        case .level10:
+            preferences.calibrationProfile.level10 = defaults.level10
         }
         saveAndApply()
     }
@@ -163,7 +180,7 @@ final class EmberAppModel: ObservableObject {
             return
         }
 
-        let profile = preferences.calibrationProfile.fadeProfile(for: preferences.dimLevel)
+        let profile = preferences.calibrationProfile.fadeProfile(forPosition: preferences.dimLevelPosition)
         if engine.start(profile: profile) {
             preferences.lastSuccessfulStrategy = .coreBrightnessFadeLoop
             store.save(preferences)

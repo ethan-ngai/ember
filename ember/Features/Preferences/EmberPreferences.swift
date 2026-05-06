@@ -4,6 +4,7 @@ import Foundation
 struct EmberPreferences: Codable, Equatable {
     var isEnabled: Bool
     var dimLevel: SubMinimumLevel
+    var dimLevelPosition: Double
     var launchAtLogin: Bool
     var pauseOnBatterySaver: Bool
     var advancedTuningEnabled: Bool
@@ -16,6 +17,7 @@ struct EmberPreferences: Codable, Equatable {
     init(
         isEnabled: Bool,
         dimLevel: SubMinimumLevel,
+        dimLevelPosition: Double,
         launchAtLogin: Bool,
         pauseOnBatterySaver: Bool,
         advancedTuningEnabled: Bool,
@@ -26,6 +28,7 @@ struct EmberPreferences: Codable, Equatable {
     ) {
         self.isEnabled = isEnabled
         self.dimLevel = dimLevel
+        self.dimLevelPosition = dimLevelPosition
         self.launchAtLogin = launchAtLogin
         self.pauseOnBatterySaver = pauseOnBatterySaver
         self.advancedTuningEnabled = advancedTuningEnabled
@@ -42,6 +45,8 @@ struct EmberPreferences: Codable, Equatable {
 
         isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? defaults.isEnabled
         dimLevel = try container.decodeIfPresent(SubMinimumLevel.self, forKey: .dimLevel) ?? defaults.dimLevel
+        dimLevelPosition = try container.decodeIfPresent(Double.self, forKey: .dimLevelPosition)
+            ?? Self.position(for: dimLevel)
         launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? defaults.launchAtLogin
         pauseOnBatterySaver = try container.decodeIfPresent(Bool.self, forKey: .pauseOnBatterySaver) ?? defaults.pauseOnBatterySaver
         advancedTuningEnabled = try container.decodeIfPresent(Bool.self, forKey: .advancedTuningEnabled) ?? defaults.advancedTuningEnabled
@@ -55,6 +60,7 @@ struct EmberPreferences: Codable, Equatable {
     static let defaults = EmberPreferences(
         isEnabled: false,
         dimLevel: .low,
+        dimLevelPosition: Self.position(for: .low),
         launchAtLogin: false,
         pauseOnBatterySaver: true,
         advancedTuningEnabled: false,
@@ -63,6 +69,26 @@ struct EmberPreferences: Codable, Equatable {
         lastKnownPWMTotalPeriod: nil,
         lastSuccessfulStrategy: nil
     )
+
+    /// Legacy discrete levels map onto the same 0...1 slider domain used by the continuous engine profile.
+    static func position(for level: SubMinimumLevel) -> Double {
+        guard let index = SubMinimumLevel.allCases.firstIndex(of: level),
+              SubMinimumLevel.allCases.count > 1 else {
+            return 0
+        }
+
+        return Double(index) / Double(SubMinimumLevel.allCases.count - 1)
+    }
+
+    /// Persisting the nearest anchor keeps dropdown labels coherent after free slider movement.
+    static func nearestLevel(for position: Double) -> SubMinimumLevel {
+        let clamped = min(max(position, 0), 1)
+        let index = min(
+            max(Int((clamped * Double(SubMinimumLevel.allCases.count - 1)).rounded()), 0),
+            SubMinimumLevel.allCases.count - 1
+        )
+        return SubMinimumLevel.allCases[index]
+    }
 }
 
 /// Backend preference keeps old settings decodable while production dimming currently uses CoreBrightness only.
