@@ -12,6 +12,7 @@ final class SubMinimumEngine {
     private(set) var isRunning = false
     private var startTimestamp: Date?
     private var cyclesSinceRecoveryCheck = 0
+    private var cycleDitherIndex = 0
     /// Recovery reads are cheap but `getBrightness` still hops into a private framework, so throttle the polling.
     private let recoveryCheckInterval = 5
 
@@ -78,6 +79,7 @@ final class SubMinimumEngine {
         cycleTimer = nil
         nextCycleDeadline = nil
         startTimestamp = nil
+        cycleDitherIndex = 0
 
         if restore, let restoreBrightness {
             try? controller.setBrightness(restoreBrightness)
@@ -229,14 +231,25 @@ final class SubMinimumEngine {
         }
     }
 
-    /// Bounded random offset breaks up the cycle's perfect periodicity without letting the loop drift unpredictably.
+    /// Correction jitter remains random because manual correction profiles are already an advanced calibration path.
     private func jitter(_ amount: Int) -> Int {
         guard amount > 0 else { return 0 }
         return Int.random(in: -amount...amount)
     }
 
-    /// Jitter is optional advanced tuning; defaults stay deterministic so subtle flicker does not vary cycle-to-cycle.
+    /// A zero-sum phase pattern prevents native animation lockstep without creating a long-run brightness drift.
     private func cycleInterval(for profile: CoreBrightnessFadeProfile) -> Int {
-        max(profile.timerIntervalMs + jitter(profile.jitterMs), profile.anchorHoldIntervalMs + 4)
+        max(profile.timerIntervalMs + cycleDither(profile.jitterMs), profile.anchorHoldIntervalMs + 4)
+    }
+
+    /// Deterministic de-phasing avoids rare long or short random intervals that read as large brightness spikes.
+    private func cycleDither(_ amount: Int) -> Int {
+        guard amount > 0 else { return 0 }
+
+        let clampedAmount = min(amount, HoldProfileRange.jitterMs.upperBound)
+        let pattern = [-clampedAmount, 0, clampedAmount, 0]
+        let offset = pattern[cycleDitherIndex % pattern.count]
+        cycleDitherIndex += 1
+        return offset
     }
 }

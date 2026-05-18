@@ -43,14 +43,19 @@ enum SubMinimumLevel: String, CaseIterable, Codable, Identifiable {
                 cycleMs: interpolate(lower.cycleMs, upper.cycleMs, fraction: fraction),
                 anchorHoldMs: interpolate(lower.anchorHoldMs, upper.anchorHoldMs, fraction: fraction),
                 fadeSpeed: Int32(interpolate(Int(lower.fadeSpeed), Int(upper.fadeSpeed), fraction: fraction)),
-                fadeDelayBeforeReanchorMs: interpolate(lower.fadeDelayBeforeReanchorMs, upper.fadeDelayBeforeReanchorMs, fraction: fraction)
+                fadeDelayBeforeReanchorMs: interpolate(
+                    lower.fadeDelayBeforeReanchorMs,
+                    upper.fadeDelayBeforeReanchorMs,
+                    fraction: fraction
+                ),
+                jitterMs: interpolate(lower.jitterMs, upper.jitterMs, fraction: fraction)
             )
         )
     }
 
     /// Shared construction keeps discrete picker anchors and continuous slider output behaviorally identical.
     private static func makeProfile(
-        preset: (cycleMs: Int, anchorHoldMs: Int, fadeSpeed: Int32, fadeDelayBeforeReanchorMs: Int)
+        preset: (cycleMs: Int, anchorHoldMs: Int, fadeSpeed: Int32, fadeDelayBeforeReanchorMs: Int, jitterMs: Int)
     ) -> HoldProfile {
         HoldProfile(
             interruptDelayMs: preset.anchorHoldMs,
@@ -62,7 +67,7 @@ enum SubMinimumLevel: String, CaseIterable, Codable, Identifiable {
             reanchorStrength: 1.0,
             correctionCount: 0,
             correctionSpacingMs: 12,
-            jitterMs: 0,
+            jitterMs: preset.jitterMs,
             dimmingCurve: .linear,
             startupBoostStrength: 1.0,
             startupDurationMs: 0,
@@ -79,17 +84,19 @@ enum SubMinimumLevel: String, CaseIterable, Codable, Identifiable {
     }
 
     /// Ten anchors keep picker choices readable while the slider interpolates between them.
-    private static let presets: [(cycleMs: Int, anchorHoldMs: Int, fadeSpeed: Int32, fadeDelayBeforeReanchorMs: Int)] = [
-        (66, 2, 6, 38),
-        (61, 2, 6, 35),
-        (57, 2, 5, 32),
-        (52, 2, 5, 29),
-        (47, 2, 4, 26),
-        (43, 2, 4, 23),
-        (38, 4, 3, 20),
-        (33, 7, 3, 16),
-        (29, 10, 2, 9),
-        (24, 14, 2, 2),
+    private static let presets: [
+        (cycleMs: Int, anchorHoldMs: Int, fadeSpeed: Int32, fadeDelayBeforeReanchorMs: Int, jitterMs: Int)
+    ] = [
+        (66, 2, 6, 38, 1),
+        (61, 2, 6, 35, 1),
+        (57, 2, 5, 32, 1),
+        (52, 2, 5, 29, 1),
+        (47, 2, 4, 26, 1),
+        (43, 2, 4, 23, 1),
+        (38, 3, 4, 21, 1),
+        (34, 4, 4, 17, 1),
+        (30, 5, 4, 13, 1),
+        (26, 6, 4, 8, 1),
     ]
 
     /// Rounded interpolation is deliberate because CoreBrightness timing knobs are millisecond/integer based.
@@ -208,7 +215,7 @@ struct HoldProfile: Codable, Equatable {
     var correctionCount: Int
     /// Spacing between corrective re-anchors when `correctionCount` is greater than 1.
     var correctionSpacingMs: Int
-    /// Random ± offset applied to each sub-event delay to break up perfectly periodic flicker.
+    /// Bounded phase offset breaks up perfectly periodic flicker without changing the long-run brightness average.
     var jitterMs: Int
     /// Response curve applied to anchor and correction levels so perceived brightness scales smoothly at the low end.
     var dimmingCurve: DimmingCurve

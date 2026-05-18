@@ -46,7 +46,7 @@ struct emberTests {
         engine.stop()
     }
 
-    @Test func shippedProfilesRestoreKnownSubZeroCadenceDefaults() {
+    @Test func shippedProfilesKeepDimBaselineWithoutCorrectionPulses() {
         func stored(interruptDelay: Int, correction: Int) -> HoldProfile {
             HoldProfile(
                 interruptDelayMs: interruptDelay,
@@ -89,21 +89,28 @@ struct emberTests {
         #expect(staleProfile.fadeProfile(for: .low).timerIntervalMs == 52)
         #expect(staleProfile.fadeProfile(for: .mediumLow).timerIntervalMs == 47)
         #expect(staleProfile.fadeProfile(for: .nearMinimum).timerIntervalMs == 43)
-        #expect(staleProfile.fadeProfile(for: .level10).timerIntervalMs == 24)
+        #expect(staleProfile.fadeProfile(for: .level10).timerIntervalMs == 26)
+        #expect(SubMinimumLevel.allCases.allSatisfy { $0.coreBrightnessFadeProfile.correctionCount == 0 })
+        #expect(SubMinimumLevel.allCases.allSatisfy { $0.coreBrightnessFadeProfile.maxPulseBrightness == 1.0 })
     }
 
-    @Test func shippedPresetsUseTenSmoothCycleSteps() {
+    @Test func shippedPresetsUseSmoothedTopEndCycleSteps() {
         let intervals = SubMinimumLevel.allCases.map { $0.coreBrightnessFadeProfile.timerIntervalMs }
         let deltas = zip(intervals, intervals.dropFirst()).map { $0 - $1 }
+        let holdRatios = SubMinimumLevel.allCases.map {
+            Double($0.coreBrightnessFadeProfile.anchorHoldIntervalMs) / Double($0.coreBrightnessFadeProfile.timerIntervalMs)
+        }
+        let topEndRatioDeltas = zip(holdRatios.dropFirst(6), holdRatios.dropFirst(7)).map { $1 - $0 }
 
-        #expect(intervals == [66, 61, 57, 52, 47, 43, 38, 33, 29, 24])
+        #expect(intervals == [66, 61, 57, 52, 47, 43, 38, 34, 30, 26])
         #expect(intervals.first == 66)
-        #expect(intervals.last == HoldProfileRange.correctionIntervalMs.lowerBound)
+        #expect(intervals.last == 26)
         #expect(deltas.allSatisfy { $0 == 4 || $0 == 5 })
-        #expect(SubMinimumLevel.level8.coreBrightnessFadeProfile.anchorHoldIntervalMs == 7)
-        #expect(SubMinimumLevel.level9.coreBrightnessFadeProfile.anchorHoldIntervalMs == 10)
-        #expect(SubMinimumLevel.level10.coreBrightnessFadeProfile.anchorHoldIntervalMs == 14)
-        #expect(SubMinimumLevel.allCases.allSatisfy { $0.coreBrightnessFadeProfile.jitterMs == 0 })
+        #expect(SubMinimumLevel.level8.coreBrightnessFadeProfile.anchorHoldIntervalMs == 4)
+        #expect(SubMinimumLevel.level9.coreBrightnessFadeProfile.anchorHoldIntervalMs == 5)
+        #expect(SubMinimumLevel.level10.coreBrightnessFadeProfile.anchorHoldIntervalMs == 6)
+        #expect(topEndRatioDeltas.allSatisfy { $0 > 0 && $0 < 0.07 })
+        #expect(SubMinimumLevel.allCases.allSatisfy { $0.coreBrightnessFadeProfile.jitterMs == 1 })
     }
 
     @Test func continuousSliderInterpolatesBetweenDarkestAndNativeMinimumAdjacentTop() {
@@ -115,8 +122,8 @@ struct emberTests {
         #expect(darkest.anchorHoldIntervalMs == 2)
         #expect(middle.timerIntervalMs < darkest.timerIntervalMs)
         #expect(middle.timerIntervalMs > brightest.timerIntervalMs)
-        #expect(brightest.timerIntervalMs == 24)
-        #expect(brightest.anchorHoldIntervalMs == 14)
+        #expect(brightest.timerIntervalMs == 26)
+        #expect(brightest.anchorHoldIntervalMs == 6)
     }
 
     @Test func fadeProfileExpandsTimerToFitMidCycleCorrections() {
