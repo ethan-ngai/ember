@@ -238,18 +238,49 @@ struct emberTests {
 
     // MARK: - Preferences
 
-    @Test @MainActor func dimLevelDerivesFromNearestAnchorPosition() {
-        #expect(SubMinimumLevel.nearest(position: 0) == .level1)
-        #expect(SubMinimumLevel.nearest(position: 1) == .level10)
-        #expect(SubMinimumLevel.nearest(position: -0.5) == .level1)
-        #expect(SubMinimumLevel.nearest(position: 1.5) == .level10)
-        for level in SubMinimumLevel.allCases {
-            #expect(SubMinimumLevel.nearest(position: level.position) == level)
-        }
+    @Test func brightnessSliderSplitsSubMinimumAndRegularRanges() {
+        #expect(UserBrightnessRange.isSubMinimum(0))
+        #expect(UserBrightnessRange.isSubMinimum(0.49))
+        #expect(!UserBrightnessRange.isSubMinimum(0.5))
+        #expect(!UserBrightnessRange.isSubMinimum(1))
 
-        var preferences = EmberPreferences.defaults
-        preferences.dimLevelPosition = SubMinimumLevel.level7.position
-        #expect(preferences.dimLevel == .level7)
+        #expect(UserBrightnessRange.subMinimumPosition(forSliderPosition: 0) == 0)
+        #expect(UserBrightnessRange.subMinimumPosition(forSliderPosition: 0.25) == 0.5)
+        #expect(UserBrightnessRange.subMinimumPosition(forSliderPosition: 0.5) == 1)
+
+        #expect(UserBrightnessRange.regularBrightness(forSliderPosition: 0.5) == 1.0 / 16.0)
+        #expect(UserBrightnessRange.regularBrightness(forSliderPosition: 1) == 1)
+        #expect(UserBrightnessRange.sliderPosition(forRegularBrightness: 1.0 / 16.0) == 0.5)
+        #expect(UserBrightnessRange.sliderPosition(forRegularBrightness: 1) == 1)
+
+        #expect(UserBrightnessRange.tickPositions.contains(0))
+        #expect(UserBrightnessRange.tickPositions.contains(UserBrightnessRange.subMinimumSliderUpperBound))
+        #expect(UserBrightnessRange.tickPositions.contains(1))
+        #expect(UserBrightnessRange.firstSubMinimumTickPosition < UserBrightnessRange.subMinimumSliderUpperBound)
+        #expect(UserBrightnessRange.isSubMinimum(UserBrightnessRange.firstSubMinimumTickPosition))
+        #expect(
+            UserBrightnessRange.snappedSliderPosition(0.26)
+                == UserBrightnessRange.sliderPosition(
+                    forSubMinimumPosition: SubMinimumLevel.nearest(position: 0.52).position
+                )
+        )
+        #expect(UserBrightnessRange.snappedSliderPosition(0.51) == UserBrightnessRange.subMinimumSliderUpperBound)
+    }
+
+    @Test func shortcutStepsThroughVisibleBrightnessStops() {
+        let nativeMinimum = UserBrightnessRange.subMinimumSliderUpperBound
+        let firstNormalStep = UserBrightnessRange.sliderPosition(forRegularBrightness: 2.0 / 16.0)
+
+        #expect(
+            UserBrightnessRange.sliderPosition(afterStepping: nativeMinimum, action: .increase)
+                == firstNormalStep
+        )
+        #expect(
+            UserBrightnessRange.sliderPosition(afterStepping: nativeMinimum, action: .decrease)
+                == UserBrightnessRange.firstSubMinimumTickPosition
+        )
+        #expect(UserBrightnessRange.sliderPosition(afterStepping: 0, action: .decrease) == 0)
+        #expect(UserBrightnessRange.sliderPosition(afterStepping: 1, action: .increase) == 1)
     }
 
     @Test @MainActor func preferencesRoundTripThroughStore() {
@@ -261,9 +292,10 @@ struct emberTests {
         #expect(store.load() == .defaults)
 
         var preferences = EmberPreferences.defaults
-        preferences.isEnabled = true
-        preferences.dimLevelPosition = 0.25
+        preferences.brightnessPosition = 0.25
         preferences.pauseOnBatterySaver = false
+        preferences.keyboardBrightnessShortcutsEnabled = true
+        preferences.keyboardBrightnessShortcutModifier = .command
         store.save(preferences)
 
         #expect(store.load() == preferences)
@@ -288,10 +320,27 @@ struct emberTests {
         """
         let decoded = try JSONDecoder().decode(EmberPreferences.self, from: Data(legacy.utf8))
 
-        #expect(decoded.isEnabled == true)
-        #expect(decoded.dimLevelPosition == 0.5)
+        #expect(decoded.brightnessPosition == 0.25)
+        #expect(decoded.isSubMinimum)
         #expect(decoded.launchAtLogin == true)
         #expect(decoded.pauseOnBatterySaver == false)
+        #expect(decoded.keyboardBrightnessShortcutsEnabled == false)
+        #expect(decoded.keyboardBrightnessShortcutModifier == .option)
+    }
+
+    @Test @MainActor func disabledLegacyBlobsDecodeToNativeMinimumBoundary() throws {
+        let legacy = """
+        {
+            "isEnabled": false,
+            "dimLevelPosition": 0.25,
+            "launchAtLogin": false,
+            "pauseOnBatterySaver": true
+        }
+        """
+        let decoded = try JSONDecoder().decode(EmberPreferences.self, from: Data(legacy.utf8))
+
+        #expect(decoded.brightnessPosition == UserBrightnessRange.subMinimumSliderUpperBound)
+        #expect(!decoded.isSubMinimum)
     }
 }
 

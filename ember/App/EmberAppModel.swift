@@ -21,6 +21,9 @@ final class EmberAppModel: ObservableObject {
     private let backend: KeyboardBrightnessBackend
     private let probe: KeyboardBacklightProbe
     private lazy var engine = SubMinimumEngine(backend: backend, dutyProbe: KeyboardPWMDutyProbe())
+    private lazy var shortcutController = KeyboardBrightnessShortcutController { [weak self] action in
+        self?.handleKeyboardBrightnessShortcut(action)
+    }
 
     init(
         store: PreferencesStore = PreferencesStore(),
@@ -31,24 +34,19 @@ final class EmberAppModel: ObservableObject {
         self.backend = backend
         self.probe = probe
         self.preferences = store.load()
+        if !store.hasSavedPreferences, let currentBrightness = try? backend.getBrightness() {
+            preferences.brightnessPosition = UserBrightnessRange.sliderPosition(forRegularBrightness: currentBrightness)
+        }
 
         installSystemObservers()
         applyLaunchAtLogin(preferences.launchAtLogin)
         refreshDiagnostics()
         restartEngineIfNeeded()
+        applyKeyboardBrightnessShortcuts(preferences.keyboardBrightnessShortcutsEnabled)
     }
 
-    func setEnabled(_ isEnabled: Bool) {
-        preferences.isEnabled = isEnabled
-        saveAndApply()
-    }
-
-    func setDimLevel(_ level: SubMinimumLevel) {
-        setDimLevelPosition(level.position)
-    }
-
-    func setDimLevelPosition(_ position: Double) {
-        preferences.dimLevelPosition = min(max(position, 0), 1)
+    func setBrightnessPosition(_ position: Double) {
+        preferences.brightnessPosition = UserBrightnessRange.snappedSliderPosition(position)
         saveAndApply()
     }
 
@@ -61,6 +59,26 @@ final class EmberAppModel: ObservableObject {
     func setPauseOnBatterySaver(_ pause: Bool) {
         preferences.pauseOnBatterySaver = pause
         saveAndApply()
+    }
+
+    func setKeyboardBrightnessShortcutsEnabled(_ enabled: Bool) {
+        preferences.keyboardBrightnessShortcutsEnabled = enabled
+        if applyKeyboardBrightnessShortcuts(enabled) {
+            store.save(preferences)
+        } else {
+            preferences.keyboardBrightnessShortcutsEnabled = false
+            store.save(preferences)
+        }
+    }
+
+    func setKeyboardBrightnessShortcutModifier(_ modifier: KeyboardBrightnessShortcutModifier) {
+        preferences.keyboardBrightnessShortcutModifier = modifier
+        if applyKeyboardBrightnessShortcuts(preferences.keyboardBrightnessShortcutsEnabled) {
+            store.save(preferences)
+        } else {
+            preferences.keyboardBrightnessShortcutsEnabled = false
+            store.save(preferences)
+        }
     }
 
     /// Refreshes hardware state; skips brightness reads during active fade cycles.
@@ -86,15 +104,8 @@ final class EmberAppModel: ObservableObject {
         restartEngineIfNeeded()
     }
 
-    /// Applies transient runtime gates without mutating saved enablement.
+    /// Applies transient runtime gates without mutating the user's chosen brightness.
     private func restartEngineIfNeeded() {
-        guard preferences.isEnabled else {
-            engine.stop()
-            statusMessage = "Paused"
-            refreshDiagnostics()
-            return
-        }
-
         guard !shouldPauseForBatterySaver else {
             engine.stop()
             statusMessage = "Paused for Battery Saver"
@@ -102,13 +113,38 @@ final class EmberAppModel: ObservableObject {
             return
         }
 
-        if engine.start(profile: SubMinimumProfile(position: preferences.dimLevelPosition)) {
-            statusMessage = "Holding \(preferences.dimLevel.displayName)"
+        if preferences.isSubMinimum {
+            applySubMinimumBrightness()
+        } else {
+            applyRegularBrightness()
+        }
+    }
+
+    /// Starts or retargets the engine only for brightness below the hardware minimum.
+    private func applySubMinimumBrightness() {
+        let position = UserBrightnessRange.subMinimumPosition(forSliderPosition: preferences.brightnessPosition)
+
+        if engine.start(profile: SubMinimumProfile(position: position)) {
+            statusMessage = "Holding sub-minimum brightness"
             markDiagnosticsActive()
         } else {
             statusMessage = "CoreBrightness keyboard control unavailable"
             refreshDiagnostics()
         }
+    }
+
+    /// Releases Ember's fade loop before returning control to direct CoreBrightness writes.
+    private func applyRegularBrightness() {
+        engine.stop()
+
+        do {
+            try backend.setBrightness(UserBrightnessRange.regularBrightness(forSliderPosition: preferences.brightnessPosition))
+            statusMessage = "Normal keyboard brightness"
+        } catch {
+            statusMessage = "CoreBrightness keyboard control unavailable"
+        }
+
+        refreshDiagnostics()
     }
 
     /// Marks diagnostics active without probing the CoreBrightness hot path mid-cycle.
@@ -126,6 +162,14 @@ final class EmberAppModel: ObservableObject {
 
     private var shouldPauseForBatterySaver: Bool {
         preferences.pauseOnBatterySaver && ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+
+    /// Shortcut presses reuse the slider path so hardware writes and snapping stay consistent.
+    private func handleKeyboardBrightnessShortcut(_ action: KeyboardBrightnessShortcutAction) {
+        setBrightnessPosition(UserBrightnessRange.sliderPosition(
+            afterStepping: preferences.brightnessPosition,
+            action: action
+        ))
     }
 
     /// Sleep, wake, and lock can restore keyboard brightness outside Ember.
@@ -182,5 +226,18 @@ final class EmberAppModel: ObservableObject {
         } catch {
             statusMessage = "Launch at Login could not be updated"
         }
+    }
+
+    /// Event taps fail closed when macOS has not granted keyboard monitoring.
+    @discardableResult
+    private func applyKeyboardBrightnessShortcuts(_ enabled: Bool) -> Bool {
+        let didApply = shortcutController.setEnabled(
+            enabled,
+            modifier: preferences.keyboardBrightnessShortcutModifier
+        )
+        if enabled && !didApply {
+            statusMessage = "Keyboard shortcut needs Input Monitoring permission"
+        }
+        return didApply
     }
 }

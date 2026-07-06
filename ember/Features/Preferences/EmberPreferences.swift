@@ -2,30 +2,51 @@ import Foundation
 
 /// Codable preference record stored as one UserDefaults blob.
 struct EmberPreferences: Codable, Equatable {
-    var isEnabled: Bool
-    /// Continuous 0...1 dim position.
-    var dimLevelPosition: Double
+    /// Continuous 0...1 brightness position spanning sub-minimum and normal ranges.
+    var brightnessPosition: Double
     var launchAtLogin: Bool
     var pauseOnBatterySaver: Bool
+    /// Hardware-key interception is opt-in; it may require macOS Input Monitoring approval.
+    var keyboardBrightnessShortcutsEnabled: Bool
+    /// User-chosen modifier avoids stealing a system key combination they already use.
+    var keyboardBrightnessShortcutModifier: KeyboardBrightnessShortcutModifier
 
-    /// Closest named anchor for picker and status labels.
-    var dimLevel: SubMinimumLevel {
-        SubMinimumLevel.nearest(position: dimLevelPosition)
+    /// True when the slider is below the hardware-supported minimum.
+    var isSubMinimum: Bool {
+        UserBrightnessRange.isSubMinimum(brightnessPosition)
     }
 
-    /// Passive first-launch defaults.
+    /// First launch avoids entering the hidden range until the user moves the slider.
     static let defaults = EmberPreferences(
-        isEnabled: false,
-        dimLevelPosition: SubMinimumLevel.level4.position,
+        brightnessPosition: UserBrightnessRange.subMinimumSliderUpperBound,
         launchAtLogin: false,
-        pauseOnBatterySaver: true
+        pauseOnBatterySaver: true,
+        keyboardBrightnessShortcutsEnabled: false,
+        keyboardBrightnessShortcutModifier: .option
     )
 
-    init(isEnabled: Bool, dimLevelPosition: Double, launchAtLogin: Bool, pauseOnBatterySaver: Bool) {
-        self.isEnabled = isEnabled
-        self.dimLevelPosition = dimLevelPosition
+    init(
+        brightnessPosition: Double,
+        launchAtLogin: Bool,
+        pauseOnBatterySaver: Bool,
+        keyboardBrightnessShortcutsEnabled: Bool,
+        keyboardBrightnessShortcutModifier: KeyboardBrightnessShortcutModifier
+    ) {
+        self.brightnessPosition = UserBrightnessRange.clamped(brightnessPosition)
         self.launchAtLogin = launchAtLogin
         self.pauseOnBatterySaver = pauseOnBatterySaver
+        self.keyboardBrightnessShortcutsEnabled = keyboardBrightnessShortcutsEnabled
+        self.keyboardBrightnessShortcutModifier = keyboardBrightnessShortcutModifier
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case brightnessPosition
+        case dimLevelPosition
+        case isEnabled
+        case launchAtLogin
+        case pauseOnBatterySaver
+        case keyboardBrightnessShortcutsEnabled
+        case keyboardBrightnessShortcutModifier
     }
 
     /// Tolerates older blobs with extra keys and missing newer fields.
@@ -33,10 +54,36 @@ struct EmberPreferences: Codable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = Self.defaults
 
-        isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? defaults.isEnabled
-        dimLevelPosition = try container.decodeIfPresent(Double.self, forKey: .dimLevelPosition) ?? defaults.dimLevelPosition
+        if let brightnessPosition = try container.decodeIfPresent(Double.self, forKey: .brightnessPosition) {
+            self.brightnessPosition = UserBrightnessRange.clamped(brightnessPosition)
+        } else if let dimLevelPosition = try container.decodeIfPresent(Double.self, forKey: .dimLevelPosition),
+                  try container.decodeIfPresent(Bool.self, forKey: .isEnabled) == true {
+            self.brightnessPosition = UserBrightnessRange.subMinimumSliderUpperBound
+                * UserBrightnessRange.clamped(dimLevelPosition)
+        } else {
+            self.brightnessPosition = defaults.brightnessPosition
+        }
+
         launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? defaults.launchAtLogin
         pauseOnBatterySaver = try container.decodeIfPresent(Bool.self, forKey: .pauseOnBatterySaver) ?? defaults.pauseOnBatterySaver
+        keyboardBrightnessShortcutsEnabled =
+            try container.decodeIfPresent(Bool.self, forKey: .keyboardBrightnessShortcutsEnabled)
+            ?? defaults.keyboardBrightnessShortcutsEnabled
+        keyboardBrightnessShortcutModifier =
+            try container.decodeIfPresent(
+                KeyboardBrightnessShortcutModifier.self,
+                forKey: .keyboardBrightnessShortcutModifier
+            ) ?? defaults.keyboardBrightnessShortcutModifier
+    }
+
+    /// Writes only the current schema; legacy keys are accepted only for migration.
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(brightnessPosition, forKey: .brightnessPosition)
+        try container.encode(launchAtLogin, forKey: .launchAtLogin)
+        try container.encode(pauseOnBatterySaver, forKey: .pauseOnBatterySaver)
+        try container.encode(keyboardBrightnessShortcutsEnabled, forKey: .keyboardBrightnessShortcutsEnabled)
+        try container.encode(keyboardBrightnessShortcutModifier, forKey: .keyboardBrightnessShortcutModifier)
     }
 }
 
@@ -48,6 +95,11 @@ final class PreferencesStore {
     /// Injectable defaults for tests and previews.
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+    }
+
+    /// Startup uses this to avoid writing an arbitrary default over current hardware state.
+    var hasSavedPreferences: Bool {
+        defaults.data(forKey: key) != nil
     }
 
     /// Falls back on corrupt preference data.

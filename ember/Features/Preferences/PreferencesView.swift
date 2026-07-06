@@ -48,29 +48,14 @@ struct PreferencesView: View {
 
     private var dimmingPage: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Toggle(
-                "Enable below-minimum mode",
-                isOn: Binding(
-                    get: { model.preferences.isEnabled },
-                    set: model.setEnabled
-                )
-            )
-
-            Picker(
-                "Dim Level",
-                selection: Binding(
-                    get: { model.preferences.dimLevel },
-                    set: model.setDimLevel
-                )
-            ) {
-                ForEach(SubMinimumLevel.allCases) { level in
-                    Text(level.displayName).tag(level)
-                }
+            HStack {
+                Text("Keyboard Brightness")
+                Spacer()
+                rangeLabel
             }
-            .pickerStyle(.menu)
-            .frame(width: 260, alignment: .leading)
+            .frame(width: 320)
 
-            Slider(value: dimLevelBinding, in: 0...1)
+            BrightnessSlider(value: brightnessBinding)
                 .frame(width: 320)
 
             Text(model.statusMessage)
@@ -95,6 +80,41 @@ struct PreferencesView: View {
                     set: model.setPauseOnBatterySaver
                 )
             )
+
+            HStack(spacing: 8) {
+                Toggle(
+                    "Enable shortcut - ",
+                    isOn: Binding(
+                        get: { model.preferences.keyboardBrightnessShortcutsEnabled },
+                        set: model.setKeyboardBrightnessShortcutsEnabled
+                    )
+                )
+
+                Picker("", selection: shortcutModifierBinding) {
+                    ForEach(KeyboardBrightnessShortcutModifier.allCases) { modifier in
+                        Label(modifier.title, systemImage: modifier.systemImage)
+                            .tag(modifier)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 105)
+                .disabled(!model.preferences.keyboardBrightnessShortcutsEnabled)
+
+                Text("+")
+                    .foregroundStyle(.secondary)
+
+                Image(systemName: "sun.min")
+                    .imageScale(.medium)
+                    .help("Brightness Down")
+
+                Text("/")
+                    .foregroundStyle(.secondary)
+
+                Image(systemName: "sun.max")
+                    .imageScale(.medium)
+                    .help("Brightness Up")
+            }
+            .help("The selected modifier plus the screen brightness keys controls keyboard brightness.")
         }
     }
 
@@ -130,10 +150,26 @@ struct PreferencesView: View {
         .frame(maxWidth: 460)
     }
 
-    private var dimLevelBinding: Binding<Double> {
+    private var rangeLabel: some View {
+        Text(model.preferences.isSubMinimum ? "Sub-minimum" : "Normal")
+            .font(.caption.weight(.medium))
+            .foregroundStyle(model.preferences.isSubMinimum ? .orange : .secondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(.quaternary, in: Capsule())
+    }
+
+    private var brightnessBinding: Binding<Double> {
         Binding(
-            get: { model.preferences.dimLevelPosition },
-            set: model.setDimLevelPosition
+            get: { model.preferences.brightnessPosition },
+            set: model.setBrightnessPosition
+        )
+    }
+
+    private var shortcutModifierBinding: Binding<KeyboardBrightnessShortcutModifier> {
+        Binding(
+            get: { model.preferences.keyboardBrightnessShortcutModifier },
+            set: model.setKeyboardBrightnessShortcutModifier
         )
     }
 }

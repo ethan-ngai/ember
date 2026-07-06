@@ -8,33 +8,34 @@ struct MenuBarContentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Toggle(
-                "Enable below-minimum mode",
-                isOn: Binding(
-                    get: { model.preferences.isEnabled },
-                    set: model.setEnabled
-                )
-            )
+            HStack {
+                Text("Ember")
+                    .font(.headline)
+
+                Spacer()
+
+                Button {
+                    openSettingsWindow()
+                } label: {
+                    Image(systemName: "gearshape")
+                        .imageScale(.medium)
+                }
+                .buttonStyle(.borderless)
+                .keyboardShortcut(",", modifiers: .command)
+                .help("Settings")
+            }
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("Dim Level")
+                    Text("Keyboard Brightness")
                     Spacer()
-                    Text(model.preferences.dimLevel.displayName)
-                        .foregroundStyle(.secondary)
+                    rangeLabel
                 }
 
-                Slider(value: dimLevelBinding, in: 0...1)
+                BrightnessSlider(value: brightnessBinding)
             }
 
             Divider()
-
-            Button {
-                openSettingsWindow()
-            } label: {
-                Text("Settings...")
-            }
-            .keyboardShortcut(",", modifiers: .command)
 
             HStack {
                 Spacer()
@@ -52,15 +53,82 @@ struct MenuBarContentView: View {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    /// Continuous dim position shared with settings.
-    private var dimLevelBinding: Binding<Double> {
+    private var rangeLabel: some View {
+        Text(model.preferences.isSubMinimum ? "Sub-minimum" : "Normal")
+            .font(.caption.weight(.medium))
+            .foregroundStyle(model.preferences.isSubMinimum ? .orange : .secondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(.quaternary, in: Capsule())
+    }
+
+    /// Continuous brightness position shared with settings.
+    private var brightnessBinding: Binding<Double> {
         Binding(
             get: {
-                model.preferences.dimLevelPosition
+                model.preferences.brightnessPosition
             },
             set: { value in
-                model.setDimLevelPosition(value)
+                model.setBrightnessPosition(value)
             }
         )
+    }
+}
+
+/// Unified brightness control with measured sub-minimum anchors shown on the track.
+struct BrightnessSlider: View {
+    let value: Binding<Double>
+
+    var body: some View {
+        VStack(spacing: 1) {
+            Slider(value: value, in: 0...1)
+
+            BrightnessSliderTicks()
+                .frame(height: 10)
+                .padding(.horizontal, 8)
+        }
+    }
+}
+
+/// Tick strip keeps hidden-range anchors visible after removing numbered levels.
+private struct BrightnessSliderTicks: View {
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                ForEach(UserBrightnessRange.tickPositions, id: \.self) { position in
+                    if position != UserBrightnessRange.firstSubMinimumTickPosition {
+                        tick(
+                            at: position,
+                            height: 4,
+                            color: .secondary.opacity(0.45),
+                            in: proxy
+                        )
+                    }
+                }
+
+                tick(
+                    at: UserBrightnessRange.firstSubMinimumTickPosition,
+                    height: 9,
+                    color: .orange,
+                    in: proxy
+                )
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func tick(
+        at position: Double,
+        height: CGFloat,
+        color: Color,
+        in proxy: GeometryProxy
+    ) -> some View {
+        Rectangle()
+            .fill(color)
+            .frame(width: 1.5, height: height)
+            .position(
+                x: proxy.size.width * UserBrightnessRange.clamped(position),
+                y: proxy.size.height / 2
+            )
     }
 }
