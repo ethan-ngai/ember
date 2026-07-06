@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Menu content stays compact because detailed controls can interrupt the active dimming cadence.
+/// Compact menu bar controls for active dimming.
 struct MenuBarContentView: View {
     @Environment(\.openWindow) private var openWindow
     @ObservedObject var model: EmberAppModel
@@ -47,13 +47,12 @@ struct MenuBarContentView: View {
         .padding()
     }
 
-    /// Activating the app brings the real settings window forward instead of leaving it behind the menu extra.
     private func openSettingsWindow() {
         openWindow(id: "settings")
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    /// Continuous slider movement interpolates timing while labels snap to the closest named anchor.
+    /// Continuous dim position shared with settings.
     private var dimLevelBinding: Binding<Double> {
         Binding(
             get: {

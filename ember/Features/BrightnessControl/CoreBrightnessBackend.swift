@@ -3,7 +3,7 @@ import Foundation
 import IOKit.pwr_mgt
 import ObjectiveC
 
-/// CoreBrightness gives Ember direct keyboard-backlight writes without posting media-key events or showing the system HUD.
+/// Direct CoreBrightness keyboard-backlight writes, without media-key events or HUD.
 final class CoreBrightnessBackend: KeyboardBrightnessBackend {
     private typealias CopyKeyboardIDsFunction = @convention(c) (AnyObject, Selector) -> Unmanaged<AnyObject>?
     private typealias ReadKeyboardBrightnessFunction = @convention(c) (AnyObject, Selector, UInt64) -> Float
@@ -14,7 +14,6 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
     private enum SelectorName {
         static let copyKeyboardBacklightIDs = "copyKeyboardBacklightIDs"
         static let brightnessForKeyboard = "brightnessForKeyboard:"
-        static let backlightLevelForKeyboard = "backlightLevelForKeyboard:"
         static let setBrightness = "setBrightness:fadeSpeed:commit:forKeyboard:"
         static let suspendIdleDimming = "suspendIdleDimming:forKeyboard:"
         static let enableAutoBrightness = "enableAutoBrightness:forKeyboard:"
@@ -26,7 +25,6 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
     private let keyboardID: UInt64?
     private let copyKeyboardIDs: CopyKeyboardIDsFunction?
     private let readBrightness: ReadKeyboardBrightnessFunction?
-    private let readBacklightLevel: ReadKeyboardBrightnessFunction?
     private let writeBrightness: WriteKeyboardBrightnessFunction?
     private let suspendIdleDimming: SetFlagForKeyboardFunction?
     private let enableAutoBrightness: SetFlagForKeyboardFunction?
@@ -34,7 +32,7 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
     private var autoBrightnessToRestore: Bool?
     private let accessQueue = DispatchQueue(label: "com.ethanngai.ember.corebrightness", qos: .userInteractive)
 
-    /// Runtime lookup keeps the private API isolated so missing symbols fail cleanly on unsupported macOS builds.
+    /// Runtime lookup isolates private API failures.
     init() {
         frameworkHandle = dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_LAZY)
         guard frameworkHandle != nil, let clientClass = NSClassFromString("KeyboardBrightnessClient") as? NSObject.Type else {
@@ -42,7 +40,6 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
             keyboardID = nil
             copyKeyboardIDs = nil
             readBrightness = nil
-            readBacklightLevel = nil
             writeBrightness = nil
             suspendIdleDimming = nil
             enableAutoBrightness = nil
@@ -54,7 +51,6 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
         client = instance
         copyKeyboardIDs = Self.function(named: SelectorName.copyKeyboardBacklightIDs, on: clientClass)
         readBrightness = Self.function(named: SelectorName.brightnessForKeyboard, on: clientClass)
-        readBacklightLevel = Self.function(named: SelectorName.backlightLevelForKeyboard, on: clientClass)
         writeBrightness = Self.function(named: SelectorName.setBrightness, on: clientClass)
         suspendIdleDimming = Self.function(named: SelectorName.suspendIdleDimming, on: clientClass)
         enableAutoBrightness = Self.function(named: SelectorName.enableAutoBrightness, on: clientClass)
@@ -68,7 +64,7 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
         }
     }
 
-    /// Reads use the user-facing CoreBrightness brightness value because this is the same surface writes target.
+    /// Reads the same CoreBrightness surface used for writes.
     func getBrightness() throws -> Double {
         try accessQueue.sync {
             guard let client, let keyboardID, let readBrightness else {
@@ -79,12 +75,12 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
         }
     }
 
-    /// Direct writes commit immediately to avoid animation timers when the caller wants an absolute level.
+    /// Immediate commit, no animation timer.
     func setBrightness(_ value: Double) throws {
         try setBrightness(value, fadeSpeed: 0)
     }
 
-    /// Animated writes let Ember enter the keyboard off-fade without posting native brightness-key events.
+    /// Animated CoreBrightness write.
     func setBrightness(_ value: Double, fadeSpeed: Int32) throws {
         try accessQueue.sync {
             guard let client, let keyboardID, let writeBrightness else {
@@ -107,16 +103,14 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
         }
     }
 
-    /// Suspends the system's idle dim and ambient auto-brightness so neither writes over the fade
-    /// cycle while it runs; measured captures show both render as flashes or a fully dark keyboard.
+    /// Suspends system writers that interfere with fade cycles.
     func beginExclusiveControl() {
         accessQueue.sync {
             guard let client, let keyboardID else {
                 return
             }
 
-            // If the backlight is already idle-dimmed, writes are ignored and suspending the dim can
-            // latch the dark state; a momentary user-activity declaration lifts it first.
+            // Lift idle-dim before suspension; dimmed backlights ignore writes.
             var assertionID = IOPMAssertionID(0)
             IOPMAssertionDeclareUserActivity("Ember keyboard dimming" as CFString, kIOPMUserActiveLocal, &assertionID)
 
@@ -133,7 +127,7 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
         }
     }
 
-    /// Restores idle dimming and the user's previous auto-brightness preference.
+    /// Restores idle dimming and prior auto-brightness preference.
     func endExclusiveControl() {
         accessQueue.sync {
             guard let client, let keyboardID else {
@@ -148,18 +142,7 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
         }
     }
 
-    /// Backlight level is kept available for diagnostics and future hardware-specific tuning.
-    func getBacklightLevel() throws -> Double {
-        try accessQueue.sync {
-            guard let client, let keyboardID, let readBacklightLevel else {
-                throw unavailable()
-            }
-
-            return Double(readBacklightLevel(client, NSSelectorFromString(SelectorName.backlightLevelForKeyboard), keyboardID))
-        }
-    }
-
-    /// Unsupported CoreBrightness states fail visibly instead of falling back to synthetic key loops.
+    /// CoreBrightness failures stay explicit; no synthetic key fallback.
     private func unavailable() -> KeyboardBrightnessError {
         if frameworkHandle == nil {
             return .unavailable("CoreBrightness.framework is not available on this system.")
@@ -168,7 +151,7 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
         return .unavailable("CoreBrightness keyboard control unavailable.")
     }
 
-    /// IMP extraction avoids compile-time linkage against private framework headers.
+    /// IMP extraction without private framework headers.
     private static func function<T>(named name: String, on clientClass: NSObject.Type) -> T? {
         guard let method = class_getInstanceMethod(clientClass, NSSelectorFromString(name)) else {
             return nil
@@ -177,7 +160,7 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
         return unsafeBitCast(method_getImplementation(method), to: T.self)
     }
 
-    /// CoreBrightness can expose multiple keyboard IDs; Ember targets the first reported backlight device.
+    /// First reported keyboard backlight device.
     private static func firstKeyboardID(
         client: AnyObject,
         copyKeyboardIDs: CopyKeyboardIDsFunction?

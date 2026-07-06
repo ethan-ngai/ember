@@ -2,23 +2,24 @@ import Darwin
 import Foundation
 import os
 
-/// Probe centralizes one-shot hardware inspection so diagnostics stay separate from active CoreBrightness control.
+/// One-shot hardware inspection for diagnostics.
 final class KeyboardBacklightProbe {
     private let log = Logger(subsystem: "Ember", category: "KeyboardBacklightProbe")
 
-    /// CoreBrightness availability is a framework-presence check, not proof that private keyboard symbols are callable.
-    var coreBrightnessAvailable: Bool {
-        let handle = dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_LAZY)
-        guard let handle else {
-            return false
-        }
+    /// Framework presence check, not proof that private keyboard symbols are callable.
+    let coreBrightnessAvailable: Bool
 
-        dlclose(handle)
-        return true
+    init() {
+        if let handle = dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_LAZY) {
+            dlclose(handle)
+            coreBrightnessAvailable = true
+        } else {
+            coreBrightnessAvailable = false
+        }
     }
 
-    /// Diagnostics intentionally read IOKit only; PWM writes are out of production scope.
-    func diagnostics(activeBackend: String, currentLevel: Double?, isActive: Bool) -> KeyboardBacklightDiagnostics {
+    /// IOKit-only diagnostics; no production PWM writes.
+    func diagnostics(currentLevel: Double?, isActive: Bool) -> KeyboardBacklightDiagnostics {
         let services = IOKitBacklightService.discover()
         let pwmState = firstPWMState(in: services)
         let enabled = services.compactMap { $0.booleanProperty(containing: ["enabled"]) }.first
@@ -37,18 +38,12 @@ final class KeyboardBacklightProbe {
             highPeriod: pwmState?.highPeriod,
             lowPeriod: pwmState?.lowPeriod,
             enabled: enabled,
-            activeBackend: activeBackend,
             currentLevel: currentLevel,
             isActive: isActive
         )
     }
 
-    /// The first coherent high/low pair is enough for diagnostics without enabling a PWM write path.
-    func firstPWMState() -> PWMState? {
-        firstPWMState(in: IOKitBacklightService.discover())
-    }
-
-    /// Matching several key spellings keeps the probe useful before the exact target registry path is finalized.
+    /// Searches several private key spellings.
     private func firstPWMState(in services: [IOKitBacklightService]) -> PWMState? {
         for service in services {
             let high = service.integerProperty(containing: ["high", "period"])

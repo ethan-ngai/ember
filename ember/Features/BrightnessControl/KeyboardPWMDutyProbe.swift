@@ -1,32 +1,28 @@
 import Foundation
 import IOKit
 
-/// A snapshot of the keyboard backlight's hardware drive state.
+/// Keyboard backlight hardware drive snapshot.
 struct KeyboardDutyReading: Equatable {
-    /// PWM high-period ticks; the shipped strobe's intended pulses drive exactly 1 tick.
+    /// PWM high-period ticks out of the 960-tick period.
     let duty: Int
-    /// Whether the PWM output is gated on; light is emitted only when enabled.
+    /// PWM output gate.
     let isEnabled: Bool
 }
 
-/// Abstraction over the hardware duty read so the engine's flash watchdog is testable without IOKit.
+/// Hardware duty reader abstraction for servo tests.
 protocol KeyboardDutyProbing {
     func dutyReading() -> KeyboardDutyReading?
 }
 
 /// Reads the `kbd-backlight` PWM registers from the IORegistry.
 ///
-/// backlightd's driver republishes `high-period`/`low-period`/`enabled` on every level change, which
-/// is the only live view of what the LED is actually doing — the CoreBrightness brightness and
-/// backlight reads only report targets. Reads are ordinary registry syscalls (tens of microseconds),
-/// cheap enough to poll several times per strobe cycle.
+/// `high-period`/`low-period`/`enabled` are the only live LED-drive signal; CoreBrightness reports targets.
 final class KeyboardPWMDutyProbe: KeyboardDutyProbing {
     private let entry: io_registry_entry_t
     private let highKey = "high-period" as CFString
     private let enabledKey = "enabled" as CFString
 
-    /// Fails on hardware without an ARM PWM keyboard-backlight device (e.g. Intel Macs), which
-    /// simply disables the watchdog rather than the engine.
+    /// Fails on hardware without an ARM PWM keyboard-backlight device.
     init?() {
         var iterator = io_iterator_t()
         guard IOServiceGetMatchingServices(

@@ -4,18 +4,19 @@ import IOKit
 import IOKit.pwr_mgt
 import ObjectiveC
 
-/// Standalone measurement harness for the CoreBrightness keyboard-backlight strobe.
+/// CoreBrightness keyboard-backlight measurement harness.
 ///
-/// Replicates `SubMinimumEngine`'s write pattern while sampling the live backlight level as fast as
-/// the private API allows, so flicker artifacts can be located in data instead of by eye.
-/// Quit the Ember app before running — two strobers fighting over the backlight invalidates everything.
+/// Replicates `SubMinimumEngine` write patterns while sampling live PWM duty and backlight targets.
+/// Quit Ember before running; concurrent writers invalidate captures.
 ///
 /// Usage:
 ///   strobeprobe sample <seconds>                          Sample only (no writes).
 ///   strobeprobe fade <anchor> <fadeSpeed> <seconds>       One anchor + off fade, sampled.
-///   strobeprobe strobe <cycleMs> <holdMs> <fadeSpeed> <seconds> [anchor]
-///                                                          Engine-equivalent strobe, sampled.
-/// Output: CSV on stdout. Rows: `S,<t_ms>,<brightness>,<backlight>` and `E,<t_ms>,<label>,<value>`.
+///   strobeprobe strobe|strobewd <cycleMs> <holdMs> <fadeSpeed> <seconds> [anchor]
+///                                                          Engine-equivalent strobe (wd adds watchdog cuts).
+///   strobeprobe servo <targetDuty> <rampMs> <seconds>     Duty-servo hold, sampled.
+/// Output: CSV on stdout. Rows: `P,<t_ms>,<high>,<low>,<enabled>`, `S,<t_ms>,<brightness>,<backlight>`,
+/// and `E,<t_ms>,<label>,<value>`.
 final class CoreBrightnessProbe {
     private typealias CopyIDs = @convention(c) (AnyObject, Selector) -> Unmanaged<AnyObject>?
     private typealias ReadFn = @convention(c) (AnyObject, Selector, UInt64) -> Float
@@ -72,7 +73,7 @@ final class CoreBrightnessProbe {
         writeFn(client, writeSel, value, fadeSpeed, true, keyboardID)
     }
 
-    /// Suspends/resumes the system's idle dim so unattended captures match attended behavior.
+    /// Suspends or resumes system idle dim.
     @discardableResult
     func suspendIdleDimming(_ suspend: Bool) -> Bool {
         guard let method = class_getInstanceMethod(type(of: client) as! NSObject.Type, suspendDimSel) else { return false }
@@ -80,7 +81,7 @@ final class CoreBrightnessProbe {
         return fn(client, suspendDimSel, suspend, keyboardID)
     }
 
-    /// Disables/enables ambient-light auto-brightness, which otherwise writes over the strobe.
+    /// Enables or disables ambient-light auto-brightness.
     @discardableResult
     func setAutoBrightness(_ enabled: Bool) -> Bool {
         guard let method = class_getInstanceMethod(type(of: client) as! NSObject.Type, autoBrightnessSel) else { return false }
@@ -102,8 +103,7 @@ final class CoreBrightnessProbe {
     }
 }
 
-/// Reads the kbd-backlight PWM duty registers straight from the IORegistry, which backlightd's
-/// driver updates as the fade animation runs — the only live view of the LED drive available.
+/// Reads live `kbd-backlight` PWM duty registers from the IORegistry.
 final class PWMProbe {
     private let entry: io_registry_entry_t
     private let highKey = "high-period" as CFString
@@ -133,7 +133,7 @@ final class PWMProbe {
         entry = found
     }
 
-    /// Returns (high, low, enabled): PWM tick counts plus the output-enable gate.
+    /// Returns PWM tick counts plus the output-enable gate.
     func duty() -> (high: Int, low: Int, enabled: Int)? {
         guard let high = IORegistryEntryCreateCFProperty(entry, highKey, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int,
               let low = IORegistryEntryCreateCFProperty(entry, lowKey, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int else {
@@ -144,7 +144,7 @@ final class PWMProbe {
     }
 }
 
-/// Monotonic milliseconds since process start, for correlating samples with write events.
+/// Monotonic milliseconds since process start.
 let processStart = mach_absolute_time()
 let timebase: mach_timebase_info_data_t = {
     var info = mach_timebase_info_data_t()
@@ -162,7 +162,7 @@ func waitUntilMs(_ deadlineMs: Double) {
     mach_wait_until(deadlineTicks)
 }
 
-/// Lock-free-enough event log: the strober appends, the main thread prints after both threads join.
+/// Thread-safe event log printed after capture.
 final class Log {
     private let lock = NSLock()
     private var lines: [String] = []
@@ -193,8 +193,7 @@ let stopLock = NSLock()
 
 let pwmProbe = PWMProbe()
 
-/// Samples PWM duty (live LED drive) plus both CoreBrightness surfaces on a dedicated thread.
-/// Only changes are logged so multi-second captures stay small.
+/// Samples PWM duty and CoreBrightness targets on a dedicated thread.
 func startSampler() -> Thread {
     let thread = Thread {
         var lastPWM: (high: Int, low: Int, enabled: Int)? = nil
@@ -247,6 +246,16 @@ case "fade":
     guard args.count >= 5, let anchor = Float(args[2]), let fadeSpeed = Int32(args[3]), let seconds = Double(args[4]) else {
         fputs("usage: strobeprobe fade <anchor> <fadeSpeed> <seconds>\n", stderr)
         exit(2)
+    }
+    // Same claim as strobe: an idle-dimmed backlight silently ignores writes.
+    var assertionID = IOPMAssertionID(0)
+    IOPMAssertionDeclareUserActivity("strobeprobe" as CFString, kIOPMUserActiveLocal, &assertionID)
+    let hadAutoBrightness = probe.isAutoBrightnessEnabled()
+    probe.suspendIdleDimming(true)
+    probe.setAutoBrightness(false)
+    defer {
+        probe.suspendIdleDimming(false)
+        probe.setAutoBrightness(hadAutoBrightness)
     }
     let sampler = startSampler()
     waitUntilMs(200)
@@ -319,6 +328,60 @@ case "strobe", "strobewd":
     stopSampler(sampler)
     log.dump()
 
+case "servo":
+    // Hold a steady sub-minimum PWM duty by steering backlightd's slow fade animation around the
+    // setpoint: read the live duty register, retarget up (anchor) or down (0) only on crossings.
+    guard args.count >= 5, let targetDuty = Int(args[2]), let rampMs = Int32(args[3]), let seconds = Double(args[4]) else {
+        fputs("usage: strobeprobe servo <targetDuty> <rampMs> <seconds>\n", stderr)
+        exit(2)
+    }
+
+    var assertionID2 = IOPMAssertionID(0)
+    IOPMAssertionDeclareUserActivity("strobeprobe" as CFString, kIOPMUserActiveLocal, &assertionID2)
+    let hadAutoBrightness2 = probe.isAutoBrightnessEnabled()
+    probe.suspendIdleDimming(true)
+    probe.setAutoBrightness(false)
+    defer {
+        probe.suspendIdleDimming(false)
+        probe.setAutoBrightness(hadAutoBrightness2)
+    }
+
+    let sampler = startSampler()
+    let servo = Thread {
+        let deadline = nowMs() + 200 + seconds * 1_000
+        var headingUp = true
+        log.add("E,\(String(format: "%.3f", nowMs())),up,start")
+        probe.write(Float(1.0 / 16.0), fadeSpeed: rampMs)
+        var writes = 0
+
+        while nowMs() < deadline {
+            waitUntilMs(nowMs() + 8)
+            guard let pwm = pwmProbe?.duty() else { continue }
+            let duty = pwm.enabled == 1 ? pwm.high : 0
+
+            if headingUp, duty >= targetDuty {
+                headingUp = false
+                writes += 1
+                log.add("E,\(String(format: "%.3f", nowMs())),down,\(duty)")
+                probe.write(0, fadeSpeed: rampMs)
+            } else if !headingUp, duty <= max(targetDuty - 2, 1) {
+                headingUp = true
+                writes += 1
+                log.add("E,\(String(format: "%.3f", nowMs())),up,\(duty)")
+                probe.write(Float(1.0 / 16.0), fadeSpeed: rampMs)
+            }
+        }
+        log.add("E,\(String(format: "%.3f", nowMs())),writes,\(writes)")
+        probe.write(0, fadeSpeed: 0)
+    }
+    servo.qualityOfService = .userInteractive
+    servo.start()
+    while !servo.isFinished {
+        usleep(10_000)
+    }
+    stopSampler(sampler)
+    log.dump()
+
 default:
-    print("usage: strobeprobe sample|fade|strobe ...")
+    print("usage: strobeprobe sample|fade|strobe|servo ...")
 }

@@ -2,7 +2,7 @@ import Foundation
 import IOKit
 import os
 
-/// Thin wrapper around an IOKit registry entry so probe code can reason about likely keyboard-backlight services safely.
+/// Snapshot of a likely keyboard-backlight IOKit service.
 struct IOKitBacklightService {
     let name: String
     let registryClass: String
@@ -26,7 +26,7 @@ struct IOKitBacklightService {
 
     private static let log = Logger(subsystem: "Ember", category: "IOKitBacklightService")
 
-    /// Targeted matching avoids recursively reading the whole registry, which is expensive enough to spike CPU at launch.
+    /// Targeted matching avoids full-registry scans at launch.
     static func discover() -> [IOKitBacklightService] {
         var services: [IOKitBacklightService] = []
         var seenRegistryIDs = Set<UInt64>()
@@ -47,7 +47,7 @@ struct IOKitBacklightService {
         return services
     }
 
-    /// Matching dictionaries transfer ownership to IOKit, so each lookup builds and consumes its own dictionary.
+    /// Matching dictionaries transfer ownership to IOKit.
     private static func servicesMatching(
         _ matching: CFMutableDictionary?,
         seenRegistryIDs: inout Set<UInt64>
@@ -90,7 +90,7 @@ struct IOKitBacklightService {
         return services
     }
 
-    /// Creating a value snapshot immediately avoids keeping registry handles alive across UI refreshes.
+    /// Snapshots values immediately; registry handles do not escape.
     private init?(entry: io_registry_entry_t) {
         var rawName = [CChar](repeating: 0, count: 128)
         let nameResult = IORegistryEntryGetName(entry, &rawName)
@@ -123,12 +123,12 @@ struct IOKitBacklightService {
         self.properties = properties
     }
 
-    /// Property lookup is case-insensitive and substring-based because observed registry keys vary by macOS release.
+    /// Case-insensitive substring lookup for private key variations.
     func integerProperty(containing fragments: [String]) -> Int? {
         value(containing: fragments).flatMap(Self.integerValue)
     }
 
-    /// Boolean lookup accepts numeric flags because IOKit often exposes enabled state as 0 or 1.
+    /// Accepts Bool and numeric flag encodings.
     func booleanProperty(containing fragments: [String]) -> Bool? {
         guard let value = value(containing: fragments) else {
             return nil
@@ -141,7 +141,7 @@ struct IOKitBacklightService {
         return Self.integerValue(value).map { $0 != 0 }
     }
 
-    /// Prefer the most specific matching property rather than binding diagnostics to one private key spelling.
+    /// Matches all requested fragments rather than one private key spelling.
     private func value(containing fragments: [String]) -> Any? {
         let loweredFragments = fragments.map { $0.lowercased() }
         return properties.first { key, _ in
@@ -150,7 +150,7 @@ struct IOKitBacklightService {
         }?.value
     }
 
-    /// IOKit values can bridge through several Foundation numeric representations depending on the source property type.
+    /// Handles common Foundation numeric bridges used by IOKit properties.
     private nonisolated static func integerValue(_ value: Any) -> Int? {
         if let int = value as? Int {
             return int

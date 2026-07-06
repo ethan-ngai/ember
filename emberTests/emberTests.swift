@@ -4,19 +4,20 @@ import Testing
 
 struct emberTests {
 
-    @Test @MainActor func subMinimumEngineUsesCoalescedCoreBrightnessFadeCycles() async throws {
-        let backend = RecordingBrightnessBackend(initialBrightness: 0.5)
-        let engine = SubMinimumEngine(controller: backend)
+    // MARK: - Strobe fallback (no duty probe)
 
-        let profile = SubMinimumLevel.mediumLow.coreBrightnessFadeProfile
+    @Test @MainActor func strobeUsesCoalescedCoreBrightnessFadeCycles() async throws {
+        let backend = RecordingBrightnessBackend(initialBrightness: 0.5)
+        let engine = SubMinimumEngine(backend: backend)
+
+        let profile = SubMinimumProfile(position: SubMinimumLevel.level5.position)
 
         #expect(profile.timerIntervalMs == 47)
-        #expect(profile.timerLeewayMs == 0)
         #expect(profile.anchorHoldIntervalMs == 2)
         #expect(profile.fadeSpeed == 8)
         #expect(engine.start(profile: profile))
         #expect(backend.writes.count == 1)
-        #expect(backend.writes.first?.value == profile.anchorBrightness)
+        #expect(backend.writes.first?.value == 1.0 / 16.0)
         #expect(backend.writes.first?.fadeSpeed == profile.fadeSpeed)
 
         try await Task.sleep(for: .milliseconds(20))
@@ -26,46 +27,41 @@ struct emberTests {
         #expect(backend.writes.last?.value == 0.5)
     }
 
-    @Test @MainActor func runningProfileUpdatesDoNotReflashAnchorImmediately() async throws {
+    @Test @MainActor func strobeProfileUpdatesRetimeWithoutReflashingAnchor() async throws {
         let backend = RecordingBrightnessBackend(initialBrightness: 0.5)
-        let engine = SubMinimumEngine(controller: backend)
+        let engine = SubMinimumEngine(backend: backend)
 
-        let originalProfile = SubMinimumLevel.low.coreBrightnessFadeProfile
-        let updatedProfile = SubMinimumLevel.mediumLow.coreBrightnessFadeProfile
-
-        #expect(engine.start(profile: originalProfile))
+        #expect(engine.start(profile: SubMinimumProfile(position: SubMinimumLevel.level4.position)))
         try await Task.sleep(for: .milliseconds(10))
         let writesBeforeUpdate = backend.writes
 
-        #expect(engine.start(profile: updatedProfile))
+        #expect(engine.start(profile: SubMinimumProfile(position: SubMinimumLevel.level5.position)))
         let writesAfterUpdate = backend.writes
 
         #expect(writesAfterUpdate.count == writesBeforeUpdate.count)
-        #expect(writesAfterUpdate.last?.value != updatedProfile.anchorBrightness)
 
         engine.stop()
     }
 
     @Test @MainActor func slowAnchorWritesNeitherBurstNorDropPulses() async throws {
         let backend = RecordingBrightnessBackend(initialBrightness: 0.5, nonzeroWriteDelayMs: 20)
-        let engine = SubMinimumEngine(controller: backend)
+        let engine = SubMinimumEngine(backend: backend)
 
-        let profile = SubMinimumLevel.mediumLow.coreBrightnessFadeProfile
-
-        #expect(engine.start(profile: profile))
+        let anchor = 1.0 / 16.0
+        #expect(engine.start(profile: SubMinimumProfile(position: SubMinimumLevel.level5.position)))
         try await Task.sleep(for: .milliseconds(125))
         engine.stop()
 
         // Slow writes shift individual pulses but the absolute timer grid bounds how many can occur,
-        // and every anchor must be followed by an off fade before the next anchor — no bright bursts.
-        let pulseWrites = backend.writes.filter { $0.value == profile.anchorBrightness || $0.value == 0 }
-        let anchorCount = pulseWrites.filter { $0.value == profile.anchorBrightness }.count
+        // and every anchor must be followed by an off fade before the next anchor - no bright bursts.
+        let pulseWrites = backend.writes.filter { $0.value == anchor || $0.value == 0 }
+        let anchorCount = pulseWrites.filter { $0.value == anchor }.count
         #expect(anchorCount >= 1)
         #expect(anchorCount <= 4)
 
         var previousWasAnchor = false
         for write in pulseWrites {
-            if write.value == profile.anchorBrightness {
+            if write.value == anchor {
                 #expect(!previousWasAnchor)
                 previousWasAnchor = true
             } else {
@@ -74,17 +70,18 @@ struct emberTests {
         }
     }
 
-    @Test @MainActor func steadyStatePulseCadenceStaysOnTheTimerGrid() async throws {
+    @Test @MainActor func strobeSteadyStateCadenceStaysOnTheTimerGrid() async throws {
         let backend = RecordingBrightnessBackend(initialBrightness: 0.5)
-        let engine = SubMinimumEngine(controller: backend)
+        let engine = SubMinimumEngine(backend: backend)
 
-        let profile = SubMinimumLevel.mediumLow.coreBrightnessFadeProfile
+        let anchor = 1.0 / 16.0
+        let profile = SubMinimumProfile(position: SubMinimumLevel.level5.position)
 
         #expect(engine.start(profile: profile))
         try await Task.sleep(for: .milliseconds(500))
         engine.stop()
 
-        let anchorTimes = backend.writes.filter { $0.value == profile.anchorBrightness }.map(\.timestamp)
+        let anchorTimes = backend.writes.filter { $0.value == anchor }.map(\.timestamp)
         let intervals = zip(anchorTimes, anchorTimes.dropFirst()).map { ($1 - $0) * 1_000 }
         #expect(intervals.count >= 8)
         // Dropped pulses read as dark flashes; doubled-up pulses read as bright flashes. Either shows
@@ -94,9 +91,9 @@ struct emberTests {
 
         // The bright window (anchor to off fade) is what the eye integrates; it must stay near the
         // configured hold rather than wandering with dispatch scheduling slop.
-        let pulseWrites = backend.writes.filter { $0.value == profile.anchorBrightness || $0.value == 0 }
+        let pulseWrites = backend.writes.filter { $0.value == anchor || $0.value == 0 }
         var brightWindowsMs: [Double] = []
-        for (current, next) in zip(pulseWrites, pulseWrites.dropFirst()) where current.value == profile.anchorBrightness && next.value == 0 {
+        for (current, next) in zip(pulseWrites, pulseWrites.dropFirst()) where current.value == anchor && next.value == 0 {
             brightWindowsMs.append((next.timestamp - current.timestamp) * 1_000)
         }
         // The first cycle's off fade is dispatch-scheduled by design; steady-state windows are precise.
@@ -106,111 +103,130 @@ struct emberTests {
         #expect(steadyStateWindows.allSatisfy { $0 < Double(profile.anchorHoldIntervalMs) + 4 })
     }
 
-    @Test @MainActor func watchdogCutsEscapedAnimationFrames() async throws {
+    // MARK: - Servo (duty probe present)
+
+    @Test @MainActor func servoSteersDownWhenDutyExceedsSetpoint() async throws {
         let backend = RecordingBrightnessBackend(initialBrightness: 0.5)
-        // Simulate backlightd losing the race: hardware reports an escaped full-brightness frame.
+        // Hardware reports the native minimum; the servo must fade down toward its sub-minimum setpoint.
         let probe = StubDutyProbe(reading: KeyboardDutyReading(duty: 69, isEnabled: true))
-        let engine = SubMinimumEngine(controller: backend, dutyProbe: probe)
+        let engine = SubMinimumEngine(backend: backend, dutyProbe: probe)
 
-        let profile = SubMinimumLevel.mediumLow.coreBrightnessFadeProfile
+        let profile = SubMinimumProfile(position: SubMinimumLevel.level5.position)
+        #expect(profile.servoTargetDuty > 1)
+        #expect(profile.servoTargetDuty < 69)
 
         #expect(engine.start(profile: profile))
-        try await Task.sleep(for: .milliseconds(30))
+        try await Task.sleep(for: .milliseconds(40))
         engine.stop()
 
-        // The cut is an instant (fadeSpeed 0) off write, distinct from the animated off fade.
-        #expect(backend.writes.contains { $0.value == 0 && $0.fadeSpeed == 0 })
+        // Start writes the up-anchor, then the first ticks must retarget to 0 with an animated fade.
+        #expect(backend.writes.first?.value == 1.0 / 16.0)
+        #expect(backend.writes.contains { $0.value == 0 && $0.fadeSpeed > 0 })
     }
 
-    @Test @MainActor func watchdogStaysQuietForIntendedPulses() async throws {
+    @Test @MainActor func servoHoldsQuietlyInsideSetpointBand() async throws {
         let backend = RecordingBrightnessBackend(initialBrightness: 0.5)
-        let probe = StubDutyProbe(reading: KeyboardDutyReading(duty: 1, isEnabled: true))
-        let engine = SubMinimumEngine(controller: backend, dutyProbe: probe)
-
-        let profile = SubMinimumLevel.mediumLow.coreBrightnessFadeProfile
-
-        #expect(engine.start(profile: profile))
-        try await Task.sleep(for: .milliseconds(30))
-        engine.stop()
-
-        let instantOffs = backend.writes.filter { $0.value == 0 && $0.fadeSpeed == 0 }
-        #expect(instantOffs.isEmpty)
-    }
-
-    @Test func shippedProfilesKeepDimBaselineWithoutCorrectionPulses() {
-        func stored(interruptDelay: Int, correction: Int) -> HoldProfile {
-            HoldProfile(
-                interruptDelayMs: interruptDelay,
-                correctionIntervalMs: correction,
-                anchorBrightness: 1.0 / 16.0,
-                fadeSpeed: 3,
-                timerLeewayMs: 1,
-                fadeDelayBeforeReanchorMs: 28,
-                reanchorStrength: 1.0,
-                correctionCount: 0,
-                correctionSpacingMs: 12,
-                jitterMs: 0,
-                dimmingCurve: .linear,
-                startupBoostStrength: 1.0,
-                startupDurationMs: 0,
-                microPulseShape: .flat,
-                targetAverageBrightness: 0,
-                maxPulseBrightness: 1.0,
-                adaptiveRecoveryEnabled: false
-            )
-        }
-
-        let staleProfile = CalibrationProfile(
-            minimum: SubMinimumLevel.minimum.defaultProfile,
-            ultraLow: SubMinimumLevel.ultraLow.defaultProfile,
-            veryLow: stored(interruptDelay: 1, correction: 16),
-            low: stored(interruptDelay: 2, correction: 14),
-            mediumLow: stored(interruptDelay: 3, correction: 12),
-            nearMinimum: SubMinimumLevel.nearMinimum.defaultProfile,
-            level7: SubMinimumLevel.level7.defaultProfile,
-            level8: SubMinimumLevel.level8.defaultProfile,
-            level9: SubMinimumLevel.level9.defaultProfile,
-            level10: SubMinimumLevel.level10.defaultProfile,
-            calibratedAt: Date()
+        let profile = SubMinimumProfile(position: SubMinimumLevel.level5.position)
+        let engine = SubMinimumEngine(
+            backend: backend,
+            dutyProbe: StubDutyProbe(reading: KeyboardDutyReading(duty: profile.servoTargetDuty, isEnabled: true))
         )
 
-        #expect(staleProfile.fadeProfile(for: .minimum).timerIntervalMs == 66)
-        #expect(staleProfile.fadeProfile(for: .ultraLow).timerIntervalMs == 61)
-        #expect(staleProfile.fadeProfile(for: .veryLow).timerIntervalMs == 57)
-        #expect(staleProfile.fadeProfile(for: .low).timerIntervalMs == 52)
-        #expect(staleProfile.fadeProfile(for: .mediumLow).timerIntervalMs == 47)
-        #expect(staleProfile.fadeProfile(for: .nearMinimum).timerIntervalMs == 43)
-        #expect(staleProfile.fadeProfile(for: .level10).timerIntervalMs == 26)
-        #expect(SubMinimumLevel.allCases.allSatisfy { $0.coreBrightnessFadeProfile.correctionCount == 0 })
-        #expect(SubMinimumLevel.allCases.allSatisfy { $0.coreBrightnessFadeProfile.maxPulseBrightness == 1.0 })
-        // Measured on hardware: backlightd's up-ramp starts at PWM duty 1/960 only at fade speeds >= 6;
-        // slower speeds start at duty 2-69, which renders as intermittent visible flashes.
-        #expect(SubMinimumLevel.allCases.allSatisfy { $0.coreBrightnessFadeProfile.fadeSpeed >= 6 })
+        #expect(engine.start(profile: profile))
+        try await Task.sleep(for: .milliseconds(60))
+        engine.stop()
+
+        // Only the initial up-anchor and the stop restore may write; a duty at setpoint needs no correction.
+        let corrections = backend.writes.dropFirst().filter { $0.value != 0.5 }
+        #expect(corrections.isEmpty)
     }
 
-    @Test func shippedPresetsUseSmoothedTopEndCycleSteps() {
-        let intervals = SubMinimumLevel.allCases.map { $0.coreBrightnessFadeProfile.timerIntervalMs }
-        let deltas = zip(intervals, intervals.dropFirst()).map { $0 - $1 }
-        let holdRatios = SubMinimumLevel.allCases.map {
-            Double($0.coreBrightnessFadeProfile.anchorHoldIntervalMs) / Double($0.coreBrightnessFadeProfile.timerIntervalMs)
+    @Test @MainActor func servoRetriesWithBackoffWhenHardwareStalls() async throws {
+        let backend = RecordingBrightnessBackend(initialBrightness: 0.5)
+        // The duty never moves no matter what is written - the idle-dim suppression failure mode.
+        let probe = StubDutyProbe(reading: KeyboardDutyReading(duty: 69, isEnabled: true))
+        let engine = SubMinimumEngine(backend: backend, dutyProbe: probe)
+
+        #expect(engine.start(profile: SubMinimumProfile(position: 0)))
+        try await Task.sleep(for: .milliseconds(500))
+        engine.stop()
+
+        // A stalled hold must be retried (recovery) but with growing spacing (no write spam):
+        // naive re-steering every 8 ms tick would produce ~60 writes here.
+        let downWrites = backend.writes.filter { $0.value == 0 }
+        #expect(downWrites.count >= 2)
+        #expect(downWrites.count <= 6)
+    }
+
+    @Test @MainActor func servoFollowsSetpointChangesWithoutRestartOrReflash() async throws {
+        let backend = RecordingBrightnessBackend(initialBrightness: 0.5)
+        let heldProfile = SubMinimumProfile(position: SubMinimumLevel.level5.position)
+        let probe = StubDutyProbe(reading: KeyboardDutyReading(duty: heldProfile.servoTargetDuty, isEnabled: true))
+        let engine = SubMinimumEngine(backend: backend, dutyProbe: probe)
+
+        #expect(engine.start(profile: heldProfile))
+        try await Task.sleep(for: .milliseconds(50))
+
+        // A slider drag re-enters start; the running servo must adopt the setpoint in place.
+        #expect(engine.start(profile: SubMinimumProfile(position: 0)))
+        try await Task.sleep(for: .milliseconds(50))
+        engine.stop()
+
+        // The held duty is now above the new setpoint, so the servo steers down - and the single
+        // anchor write proves the update neither restarted the engine nor reflashed the keyboard.
+        #expect(backend.writes.contains { $0.value == 0 && $0.fadeSpeed > 0 })
+        #expect(backend.writes.filter { $0.value == 1.0 / 16.0 }.count == 1)
+    }
+
+    @Test @MainActor func engineBalancesExclusiveControlAcrossStartAndStop() async throws {
+        for probe in [StubDutyProbe(reading: KeyboardDutyReading(duty: 5, isEnabled: true)), nil] {
+            let backend = RecordingBrightnessBackend(initialBrightness: 0.5)
+            let engine = SubMinimumEngine(backend: backend, dutyProbe: probe)
+
+            #expect(engine.start(profile: SubMinimumProfile(position: 0.5)))
+            #expect(backend.beginExclusiveControlCount == 1)
+            #expect(backend.endExclusiveControlCount == 0)
+
+            // A profile update on a running engine must not re-claim the backlight.
+            #expect(engine.start(profile: SubMinimumProfile(position: 0.2)))
+            #expect(backend.beginExclusiveControlCount == 1)
+
+            engine.stop()
+            #expect(backend.endExclusiveControlCount == 1)
         }
-        let topEndRatioDeltas = zip(holdRatios.dropFirst(6), holdRatios.dropFirst(7)).map { $1 - $0 }
-
-        #expect(intervals == [66, 61, 57, 52, 47, 43, 38, 34, 30, 26])
-        #expect(intervals.first == 66)
-        #expect(intervals.last == 26)
-        #expect(deltas.allSatisfy { $0 == 4 || $0 == 5 })
-        #expect(SubMinimumLevel.level8.coreBrightnessFadeProfile.anchorHoldIntervalMs == 4)
-        #expect(SubMinimumLevel.level9.coreBrightnessFadeProfile.anchorHoldIntervalMs == 5)
-        #expect(SubMinimumLevel.level10.coreBrightnessFadeProfile.anchorHoldIntervalMs == 6)
-        #expect(topEndRatioDeltas.allSatisfy { $0 > 0 && $0 < 0.07 })
-        #expect(SubMinimumLevel.allCases.allSatisfy { $0.coreBrightnessFadeProfile.jitterMs == 0 })
     }
 
-    @Test func continuousSliderInterpolatesBetweenDarkestAndNativeMinimumAdjacentTop() {
-        let darkest = CalibrationProfile.legacyDefault.fadeProfile(forPosition: 0)
-        let middle = CalibrationProfile.legacyDefault.fadeProfile(forPosition: 0.5)
-        let brightest = CalibrationProfile.legacyDefault.fadeProfile(forPosition: 1)
+    // MARK: - Profile model
+
+    @Test func servoDutyMapsPositionsGeometricallyAcrossTheHiddenRange() {
+        #expect(KeyboardBacklightHardware.servoDuty(forPosition: 0) == 1)
+        #expect(KeyboardBacklightHardware.servoDuty(forPosition: 1) == 69)
+        // Geometric spacing: equal slider steps multiply duty by a constant factor.
+        let mid = KeyboardBacklightHardware.servoDuty(forPosition: 0.5)
+        #expect(mid >= 7 && mid <= 9)
+        let duties = SubMinimumLevel.allCases.map {
+            KeyboardBacklightHardware.servoDuty(forPosition: $0.position)
+        }
+        #expect(duties == duties.sorted())
+    }
+
+    @Test func shippedStrobeAnchorsKeepMeasuredCadence() {
+        let profiles = SubMinimumLevel.allCases.map { SubMinimumProfile(position: $0.position) }
+
+        #expect(profiles.map(\.timerIntervalMs) == [66, 61, 57, 52, 47, 43, 38, 34, 30, 26])
+        #expect(profiles.map(\.anchorHoldIntervalMs) == [2, 2, 2, 2, 2, 2, 3, 4, 5, 6])
+        // Measured on hardware: backlightd's up-ramp starts at PWM duty 1/960 only at fade durations
+        // >= 6 ms; shorter fades start at duty 2-69, which renders as intermittent visible flashes.
+        #expect(profiles.allSatisfy { $0.fadeSpeed >= 6 })
+
+        let deltas = zip(profiles, profiles.dropFirst()).map { $0.timerIntervalMs - $1.timerIntervalMs }
+        #expect(deltas.allSatisfy { $0 == 4 || $0 == 5 })
+    }
+
+    @Test func continuousPositionsInterpolateBetweenMeasuredAnchors() {
+        let darkest = SubMinimumProfile(position: 0)
+        let middle = SubMinimumProfile(position: 0.5)
+        let brightest = SubMinimumProfile(position: 1)
 
         #expect(darkest.timerIntervalMs == 66)
         #expect(darkest.anchorHoldIntervalMs == 2)
@@ -220,75 +236,77 @@ struct emberTests {
         #expect(brightest.anchorHoldIntervalMs == 6)
     }
 
-    @Test func fadeProfileExpandsTimerToFitMidCycleCorrections() {
-        var calibration = CalibrationProfile.legacyDefault
+    // MARK: - Preferences
 
-        calibration.updateProfile(for: .mediumLow) { profile in
-            profile.correctionCount = 3
-            profile.fadeDelayBeforeReanchorMs = 30
-            profile.correctionSpacingMs = 10
+    @Test @MainActor func dimLevelDerivesFromNearestAnchorPosition() {
+        #expect(SubMinimumLevel.nearest(position: 0) == .level1)
+        #expect(SubMinimumLevel.nearest(position: 1) == .level10)
+        #expect(SubMinimumLevel.nearest(position: -0.5) == .level1)
+        #expect(SubMinimumLevel.nearest(position: 1.5) == .level10)
+        for level in SubMinimumLevel.allCases {
+            #expect(SubMinimumLevel.nearest(position: level.position) == level)
         }
 
-        let fade = calibration.fadeProfile(for: .mediumLow)
-        // anchorHold(2) + fadeDelay(30) + (3-1)*10 + 4 = 56; cycleInterval default = 47, so timer must widen.
-        #expect(fade.timerIntervalMs == 56)
+        var preferences = EmberPreferences.defaults
+        preferences.dimLevelPosition = SubMinimumLevel.level7.position
+        #expect(preferences.dimLevel == .level7)
     }
 
-    @Test func correctionLevelHonorsTargetAverageShapeAndPulseCap() {
-        var calibration = CalibrationProfile.legacyDefault
-        calibration.updateProfile(for: .low) { profile in
-            profile.correctionCount = 3
-            profile.targetAverageBrightness = 0.08
-            profile.microPulseShape = .triangle
-            profile.maxPulseBrightness = 0.05
-            profile.startupBoostStrength = 2.0
-        }
+    @Test @MainActor func preferencesRoundTripThroughStore() {
+        let suiteName = "ember.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = PreferencesStore(defaults: defaults)
 
-        let fade = calibration.fadeProfile(for: .low)
-        // Triangle peaks in the middle; the cap clamps the loudest pulse even with full startup boost.
-        #expect(fade.correctionLevel(index: 0, boost: 1.0) == 0.0)
-        #expect(fade.correctionLevel(index: 1, boost: 1.0) == 0.05)
-        #expect(fade.correctionLevel(index: 1, boost: 2.0) == 0.05)
+        #expect(store.load() == .defaults)
+
+        var preferences = EmberPreferences.defaults
+        preferences.isEnabled = true
+        preferences.dimLevelPosition = 0.25
+        preferences.pauseOnBatterySaver = false
+        store.save(preferences)
+
+        #expect(store.load() == preferences)
     }
 
-    @Test func calibrationProfileKnobUpdatesPersistInFadeProfile() {
-        var calibration = CalibrationProfile.legacyDefault
-
-        calibration.updateProfile(for: .low) { profile in
-            profile.anchorBrightness = 0.05
-            profile.interruptDelayMs = 6
-            profile.correctionIntervalMs = 90
-            profile.fadeSpeed = 5
-            profile.timerLeewayMs = 2
-            profile.fadeDelayBeforeReanchorMs = 40
-            profile.reanchorStrength = 0.5
-            profile.correctionCount = 2
-            profile.correctionSpacingMs = 15
-            profile.jitterMs = 4
+    @Test @MainActor func legacyPreferenceBlobsDecodeIgnoringRetiredKeys() throws {
+        // A pre-restructure blob: retired keys (calibration, backend metadata, stored dimLevel) must
+        // be ignored while the surviving fields decode intact.
+        let legacy = """
+        {
+            "isEnabled": true,
+            "dimLevel": "mediumLow",
+            "dimLevelPosition": 0.5,
+            "launchAtLogin": true,
+            "pauseOnBatterySaver": false,
+            "advancedTuningEnabled": true,
+            "preferredBackend": "automatic",
+            "lastKnownPWMTotalPeriod": 960,
+            "lastSuccessfulStrategy": "coreBrightnessFadeLoop",
+            "calibrationProfile": { "minimum": { "interruptDelayMs": 2 } }
         }
+        """
+        let decoded = try JSONDecoder().decode(EmberPreferences.self, from: Data(legacy.utf8))
 
-        let fade = calibration.fadeProfile(for: .low)
-        #expect(fade.anchorBrightness == 0.05)
-        #expect(fade.anchorHoldMs == 6)
-        #expect(fade.cycleIntervalMs == 90)
-        #expect(fade.fadeSpeed == 5)
-        #expect(fade.timerLeewayMs == 2)
-        #expect(fade.fadeDelayBeforeReanchorMs == 40)
-        #expect(fade.reanchorStrength == 0.5)
-        #expect(fade.correctionCount == 2)
-        #expect(fade.correctionSpacingMs == 15)
-        #expect(fade.jitterMs == 4)
-        // No corrections set, so verify the level pipeline through correctionLevel directly.
-        #expect(fade.correctionLevel(index: 0, boost: 1.0) == 0.025)
+        #expect(decoded.isEnabled == true)
+        #expect(decoded.dimLevelPosition == 0.5)
+        #expect(decoded.launchAtLogin == true)
+        #expect(decoded.pauseOnBatterySaver == false)
     }
 }
 
-/// Stubbed hardware duty state lets watchdog behavior be tested without IOKit.
+/// Mutable hardware-duty stub for servo tests.
 private final class StubDutyProbe: KeyboardDutyProbing {
-    private let reading: KeyboardDutyReading
+    private let lock = NSLock()
+    private var storedReading: KeyboardDutyReading
 
     init(reading: KeyboardDutyReading) {
-        self.reading = reading
+        storedReading = reading
+    }
+
+    var reading: KeyboardDutyReading {
+        get { lock.withLock { storedReading } }
+        set { lock.withLock { storedReading = newValue } }
     }
 
     func dutyReading() -> KeyboardDutyReading? {
@@ -296,38 +314,44 @@ private final class StubDutyProbe: KeyboardDutyProbing {
     }
 }
 
-/// Recording writes exposes cadence regressions without touching real keyboard brightness in tests.
+/// Records writes without touching real keyboard brightness.
 private final class RecordingBrightnessBackend: KeyboardBrightnessBackend {
     private let lock = NSLock()
     private var recordedWrites: [(value: Double, fadeSpeed: Int32, timestamp: TimeInterval)] = []
+    private var recordedBeginCount = 0
+    private var recordedEndCount = 0
     private var brightness: Double
     private let nonzeroWriteDelayMs: Int
+
     var writes: [(value: Double, fadeSpeed: Int32, timestamp: TimeInterval)] {
-        lock.withLock {
-            recordedWrites
-        }
+        lock.withLock { recordedWrites }
     }
 
-    /// Tests need a stable restore point so stop behavior can be asserted.
+    var beginExclusiveControlCount: Int {
+        lock.withLock { recordedBeginCount }
+    }
+
+    var endExclusiveControlCount: Int {
+        lock.withLock { recordedEndCount }
+    }
+
+    /// Stable restore point for stop assertions.
     init(initialBrightness: Double, nonzeroWriteDelayMs: Int = 0) {
         brightness = initialBrightness
         self.nonzeroWriteDelayMs = nonzeroWriteDelayMs
     }
 
-    /// Reads return the last known value because the engine only needs the pre-enable restore level.
+    /// Last known value for pre-enable restore reads.
     func getBrightness() throws -> Double {
-        lock.withLock {
-            brightness
-        }
+        lock.withLock { brightness }
     }
 
-    /// Immediate writes are represented with fade speed zero, matching CoreBrightnessBackend.
+    /// Immediate writes match CoreBrightnessBackend fade speed.
     func setBrightness(_ value: Double) throws {
         try setBrightness(value, fadeSpeed: 0)
     }
 
-    /// Recording the fade speed and a monotonic timestamp proves the engine is using the animated
-    /// CoreBrightness off path and lets tests assert cadence stability directly.
+    /// Captures fade speed and monotonic timestamp for cadence assertions.
     func setBrightness(_ value: Double, fadeSpeed: Int32) throws {
         lock.withLock {
             if value > 0, nonzeroWriteDelayMs > 0 {
@@ -336,5 +360,13 @@ private final class RecordingBrightnessBackend: KeyboardBrightnessBackend {
             brightness = value
             recordedWrites.append((value, fadeSpeed, ProcessInfo.processInfo.systemUptime))
         }
+    }
+
+    func beginExclusiveControl() {
+        lock.withLock { recordedBeginCount += 1 }
+    }
+
+    func endExclusiveControl() {
+        lock.withLock { recordedEndCount += 1 }
     }
 }
