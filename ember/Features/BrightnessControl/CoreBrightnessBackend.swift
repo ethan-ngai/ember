@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import IOKit.pwr_mgt
 import ObjectiveC
 
 /// CoreBrightness gives Ember direct keyboard-backlight writes without posting media-key events or showing the system HUD.
@@ -7,12 +8,17 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
     private typealias CopyKeyboardIDsFunction = @convention(c) (AnyObject, Selector) -> Unmanaged<AnyObject>?
     private typealias ReadKeyboardBrightnessFunction = @convention(c) (AnyObject, Selector, UInt64) -> Float
     private typealias WriteKeyboardBrightnessFunction = @convention(c) (AnyObject, Selector, Float, Int32, Bool, UInt64) -> Bool
+    private typealias SetFlagForKeyboardFunction = @convention(c) (AnyObject, Selector, Bool, UInt64) -> Bool
+    private typealias QueryKeyboardFunction = @convention(c) (AnyObject, Selector, UInt64) -> Bool
 
     private enum SelectorName {
         static let copyKeyboardBacklightIDs = "copyKeyboardBacklightIDs"
         static let brightnessForKeyboard = "brightnessForKeyboard:"
         static let backlightLevelForKeyboard = "backlightLevelForKeyboard:"
         static let setBrightness = "setBrightness:fadeSpeed:commit:forKeyboard:"
+        static let suspendIdleDimming = "suspendIdleDimming:forKeyboard:"
+        static let enableAutoBrightness = "enableAutoBrightness:forKeyboard:"
+        static let isAutoBrightnessEnabled = "isAutoBrightnessEnabledForKeyboard:"
     }
 
     private let frameworkHandle: UnsafeMutableRawPointer?
@@ -22,6 +28,10 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
     private let readBrightness: ReadKeyboardBrightnessFunction?
     private let readBacklightLevel: ReadKeyboardBrightnessFunction?
     private let writeBrightness: WriteKeyboardBrightnessFunction?
+    private let suspendIdleDimming: SetFlagForKeyboardFunction?
+    private let enableAutoBrightness: SetFlagForKeyboardFunction?
+    private let isAutoBrightnessEnabled: QueryKeyboardFunction?
+    private var autoBrightnessToRestore: Bool?
     private let accessQueue = DispatchQueue(label: "com.ethanngai.ember.corebrightness", qos: .userInteractive)
 
     /// Runtime lookup keeps the private API isolated so missing symbols fail cleanly on unsupported macOS builds.
@@ -34,6 +44,9 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
             readBrightness = nil
             readBacklightLevel = nil
             writeBrightness = nil
+            suspendIdleDimming = nil
+            enableAutoBrightness = nil
+            isAutoBrightnessEnabled = nil
             return
         }
 
@@ -43,6 +56,9 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
         readBrightness = Self.function(named: SelectorName.brightnessForKeyboard, on: clientClass)
         readBacklightLevel = Self.function(named: SelectorName.backlightLevelForKeyboard, on: clientClass)
         writeBrightness = Self.function(named: SelectorName.setBrightness, on: clientClass)
+        suspendIdleDimming = Self.function(named: SelectorName.suspendIdleDimming, on: clientClass)
+        enableAutoBrightness = Self.function(named: SelectorName.enableAutoBrightness, on: clientClass)
+        isAutoBrightnessEnabled = Self.function(named: SelectorName.isAutoBrightnessEnabled, on: clientClass)
         keyboardID = Self.firstKeyboardID(client: instance, copyKeyboardIDs: copyKeyboardIDs)
     }
 
@@ -87,6 +103,47 @@ final class CoreBrightnessBackend: KeyboardBrightnessBackend {
 
             guard didWrite else {
                 throw KeyboardBrightnessError.unavailable("CoreBrightness rejected the keyboard brightness write.")
+            }
+        }
+    }
+
+    /// Suspends the system's idle dim and ambient auto-brightness so neither writes over the fade
+    /// cycle while it runs; measured captures show both render as flashes or a fully dark keyboard.
+    func beginExclusiveControl() {
+        accessQueue.sync {
+            guard let client, let keyboardID else {
+                return
+            }
+
+            // If the backlight is already idle-dimmed, writes are ignored and suspending the dim can
+            // latch the dark state; a momentary user-activity declaration lifts it first.
+            var assertionID = IOPMAssertionID(0)
+            IOPMAssertionDeclareUserActivity("Ember keyboard dimming" as CFString, kIOPMUserActiveLocal, &assertionID)
+
+            if autoBrightnessToRestore == nil, let isAutoBrightnessEnabled {
+                autoBrightnessToRestore = isAutoBrightnessEnabled(
+                    client,
+                    NSSelectorFromString(SelectorName.isAutoBrightnessEnabled),
+                    keyboardID
+                )
+            }
+
+            _ = suspendIdleDimming?(client, NSSelectorFromString(SelectorName.suspendIdleDimming), true, keyboardID)
+            _ = enableAutoBrightness?(client, NSSelectorFromString(SelectorName.enableAutoBrightness), false, keyboardID)
+        }
+    }
+
+    /// Restores idle dimming and the user's previous auto-brightness preference.
+    func endExclusiveControl() {
+        accessQueue.sync {
+            guard let client, let keyboardID else {
+                return
+            }
+
+            _ = suspendIdleDimming?(client, NSSelectorFromString(SelectorName.suspendIdleDimming), false, keyboardID)
+            if let restore = autoBrightnessToRestore {
+                _ = enableAutoBrightness?(client, NSSelectorFromString(SelectorName.enableAutoBrightness), restore, keyboardID)
+                autoBrightnessToRestore = nil
             }
         }
     }

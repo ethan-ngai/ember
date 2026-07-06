@@ -21,7 +21,7 @@ final class EmberAppModel: ObservableObject {
     private let store: PreferencesStore
     private let controller: KeyboardBacklightController
     private let probe: KeyboardBacklightProbe
-    private lazy var engine = SubMinimumEngine(controller: controller)
+    private lazy var engine = SubMinimumEngine(controller: controller, dutyProbe: KeyboardPWMDutyProbe())
 
     /// Startup wires persisted state into the engine only after notification handlers are installed.
     init(
@@ -130,8 +130,10 @@ final class EmberAppModel: ObservableObject {
     }
 
     /// Diagnostics are refreshed on demand because IOKit registry state can change after sleep, unlock, or hardware resets.
+    /// Brightness is not read while the engine is strobing: the read serializes with the engine's writes
+    /// and can delay an off fade into a visible flash, and a mid-strobe sample is meaningless anyway.
     func refreshDiagnostics() {
-        let currentLevel = try? controller.getBrightness()
+        let currentLevel = engine.isRunning ? nil : (try? controller.getBrightness())
         diagnostics = probe.diagnostics(
             activeBackend: controller.activeBackendName,
             currentLevel: currentLevel,

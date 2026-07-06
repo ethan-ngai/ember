@@ -1,24 +1,36 @@
+import Darwin
 import Foundation
 
 /// Maintains below-minimum keyboard illumination by repeatedly entering CoreBrightness' off animation.
+///
+/// The pulse train runs at 15–38 Hz, well inside flicker perception, so the engine's whole job is
+/// cycle-to-cycle consistency: one strict repeating timer on an absolute grid, and a synchronous
+/// anchor → hold → off pulse whose bright window is timed with `mach_wait_until` rather than
+/// dispatch scheduling. Pulses are never dropped — a missing pulse at this frequency reads as a
+/// dark flash, which is worse than any late wake it could compensate for.
 final class SubMinimumEngine {
     private let controller: KeyboardBrightnessBackend
+    private let dutyProbe: KeyboardDutyProbing?
     private let engineQueue = DispatchQueue(label: "com.ethanngai.ember.subminimum", qos: .userInteractive)
     private let engineQueueKey = DispatchSpecificKey<Void>()
     private var cycleTimer: DispatchSourceTimer?
-    private var nextCycleDeadline: DispatchTime?
     private var restoreBrightness: Double?
     private var generation = 0
     private(set) var isRunning = false
     private var startTimestamp: Date?
-    private var cyclesSinceRecoveryCheck = 0
+    private var lastCycleStart: DispatchTime?
     private var cycleDitherIndex = 0
-    /// Recovery reads are cheap but `getBrightness` still hops into a private framework, so throttle the polling.
-    private let recoveryCheckInterval = 5
+    /// Hardware duty above the intended 1-tick pulse means a backlightd animation step escaped.
+    private let escapedDutyThreshold = 2
+    /// Watchdog checkpoints (ms after the anchor): measured escapes land anywhere from +1.5 ms
+    /// (a brighter first ramp step) to +30 ms (a stalled off command losing to the animation timer).
+    private let watchdogCheckpointsMs = [4, 9, 15, 22, 30, 38]
 
     /// The engine depends only on CoreBrightness writes so media-key loops cannot reappear here.
-    init(controller: KeyboardBrightnessBackend) {
+    /// The optional duty probe enables the flash watchdog; without it the strobe still runs.
+    init(controller: KeyboardBrightnessBackend, dutyProbe: KeyboardDutyProbing? = nil) {
         self.controller = controller
+        self.dutyProbe = dutyProbe
         engineQueue.setSpecific(key: engineQueueKey, value: ())
     }
 
@@ -45,29 +57,38 @@ final class SubMinimumEngine {
         return engineQueue.sync(execute: body)
     }
 
-    /// Repeated starts are profile updates; they should not flash the visible anchor while the loop is already active.
+    /// Repeated starts are profile updates; they retime the existing pulse grid without writing anything,
+    /// so slider drags and power-state notifications cannot flash or phase-shift the visible cadence.
     private func startOnEngineQueue(profile: CoreBrightnessFadeProfile) -> Bool {
         do {
-            let wasRunning = isRunning
             if restoreBrightness == nil {
                 restoreBrightness = try controller.getBrightness()
             }
 
-            if !wasRunning {
-                try writeAnimatedAnchor(profile: profile)
+            if isRunning {
+                retimeKeepingPhase(profile: profile)
+                return true
             }
+
+            controller.beginExclusiveControl()
+            let cycleStart = DispatchTime.now()
+            try writeAnimatedAnchor(profile: profile)
             isRunning = true
-            if !wasRunning {
-                startTimestamp = Date()
-            }
-            cyclesSinceRecoveryCheck = 0
-            installTimer(profile: profile)
+            startTimestamp = Date()
+            lastCycleStart = cycleStart
+            generation += 1
+            // The first cycle's tail is scheduled asynchronously so enabling never blocks the caller;
+            // every subsequent pulse runs synchronously inside the timer handler for tight timing.
+            scheduleCycleTail(profile: profile, generation: generation, cycleStart: cycleStart)
+            installTimer(profile: profile, firstDeadline: cycleStart + .milliseconds(profile.timerIntervalMs))
             return true
         } catch {
             cycleTimer?.cancel()
             cycleTimer = nil
             isRunning = false
             startTimestamp = nil
+            lastCycleStart = nil
+            controller.endExclusiveControl()
             return false
         }
     }
@@ -77,8 +98,8 @@ final class SubMinimumEngine {
         generation += 1
         cycleTimer?.cancel()
         cycleTimer = nil
-        nextCycleDeadline = nil
         startTimestamp = nil
+        lastCycleStart = nil
         cycleDitherIndex = 0
 
         if restore, let restoreBrightness {
@@ -86,28 +107,24 @@ final class SubMinimumEngine {
         }
 
         restoreBrightness = nil
+        if isRunning {
+            controller.endExclusiveControl()
+        }
         isRunning = false
     }
 
-    /// One-shot timers avoid long phase-lock with CoreBrightness' own animation cadence.
-    private func installTimer(profile: CoreBrightnessFadeProfile) {
-        generation += 1
-        let activeGeneration = generation
-
+    /// A single strict repeating timer keeps every pulse on an absolute grid: late wakes shift one pulse,
+    /// not the schedule, and `.strict` opts the background app out of App Nap timer coalescing.
+    private func installTimer(profile: CoreBrightnessFadeProfile, firstDeadline: DispatchTime) {
         cycleTimer?.cancel()
-        nextCycleDeadline = .now() + .milliseconds(cycleInterval(for: profile))
-        scheduleSubCycleEvents(profile: profile, generation: activeGeneration)
-        scheduleNextCycle(profile: profile, generation: activeGeneration)
-    }
 
-    /// Scheduling against absolute deadlines prevents CoreBrightness write latency from becoming visible cadence jitter.
-    private func scheduleNextCycle(profile: CoreBrightnessFadeProfile, generation activeGeneration: Int) {
-        let timer = DispatchSource.makeTimerSource(queue: engineQueue)
-        let deadline = nextCycleDeadline ?? (.now() + .milliseconds(cycleInterval(for: profile)))
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: engineQueue)
         timer.schedule(
-            deadline: deadline,
+            deadline: firstDeadline,
+            repeating: .milliseconds(profile.timerIntervalMs),
             leeway: .milliseconds(max(profile.timerLeewayMs, 0))
         )
+        let activeGeneration = generation
         timer.setEventHandler { [weak self] in
             self?.performCycle(profile: profile, generation: activeGeneration)
         }
@@ -115,84 +132,113 @@ final class SubMinimumEngine {
         timer.resume()
     }
 
-    /// Each cycle anchors at the lowest normal level, then asks CoreBrightness to perform the off animation.
+    /// Profile changes while running swap the timer but anchor its first deadline to the previous pulse,
+    /// so the user sees the new cadence without a stretched or compressed dark gap at the transition.
+    /// The generation is left untouched so the current cycle's pending writes still land.
+    private func retimeKeepingPhase(profile: CoreBrightnessFadeProfile) {
+        let anchor = lastCycleStart ?? DispatchTime.now()
+        let proposed = anchor + .milliseconds(profile.timerIntervalMs)
+        let earliest = DispatchTime.now() + .milliseconds(1)
+        installTimer(profile: profile, firstDeadline: max(proposed, earliest))
+    }
+
+    /// One pulse: optional dither, anchor write, precise hold, off fade. Running it synchronously keeps
+    /// the bright window — the quantity the eye integrates — stable to well under a millisecond.
     private func performCycle(profile: CoreBrightnessFadeProfile, generation activeGeneration: Int) {
         guard isRunning, activeGeneration == generation else {
             return
         }
 
-        if profile.adaptiveRecoveryEnabled, applyRecoveryIfNeeded(profile: profile) {
-            advanceCycleDeadline(profile: profile)
-            scheduleNextCycle(profile: profile, generation: activeGeneration)
-            return
-        }
+        preciseWait(milliseconds: cycleDither(profile.jitterMs))
+        let cycleStart = DispatchTime.now()
+        lastCycleStart = cycleStart
 
         do {
             try writeAnimatedAnchor(profile: profile)
+            // The hold is measured from when the anchor write returns, so write latency cannot
+            // shorten the bright window and modulate perceived brightness.
+            preciseWait(milliseconds: profile.anchorHoldIntervalMs)
+            try controller.setBrightness(0, fadeSpeed: profile.fadeSpeed)
         } catch {
             stopOnEngineQueue(restore: true)
             return
         }
 
-        scheduleSubCycleEvents(profile: profile, generation: activeGeneration)
-        advanceCycleDeadline(profile: profile)
-        scheduleNextCycle(profile: profile, generation: activeGeneration)
+        scheduleCorrections(profile: profile, generation: activeGeneration, cycleStart: cycleStart)
+        scheduleWatchdog(profile: profile, generation: activeGeneration, cycleStart: cycleStart)
     }
 
-    /// Cycle spacing stays fixed to the profile so the perceived level is not modulated by queue or API latency.
-    private func advanceCycleDeadline(profile: CoreBrightnessFadeProfile) {
-        let interval = cycleInterval(for: profile)
-        let minimumFutureDeadline = DispatchTime.now() + .milliseconds(profile.anchorHoldIntervalMs + 4)
-        let proposedDeadline = (nextCycleDeadline ?? .now()) + .milliseconds(interval)
+    /// Cuts escaped backlightd animation frames before they render as visible flashes.
+    ///
+    /// Roughly one strobe cycle in 600, backlightd's animation timer beats the queued off command
+    /// and drives a full-brightness PWM frame; no write timing on our side can prevent that race.
+    /// Polling the duty register at a few points across the cycle catches the escape within a few
+    /// milliseconds and gates it with an instant write, truncating a ~20 ms flash below visibility.
+    private func scheduleWatchdog(
+        profile: CoreBrightnessFadeProfile,
+        generation activeGeneration: Int,
+        cycleStart: DispatchTime
+    ) {
+        // Correction profiles legitimately hold duty above one tick, so the watchdog must stand down.
+        guard let dutyProbe, profile.correctionCount == 0 else {
+            return
+        }
 
-        nextCycleDeadline = proposedDeadline.uptimeNanoseconds > minimumFutureDeadline.uptimeNanoseconds
-            ? proposedDeadline
-            : minimumFutureDeadline
+        for checkpointMs in watchdogCheckpointsMs where checkpointMs < profile.timerIntervalMs {
+            scheduleWrite(deadline: cycleStart + .milliseconds(checkpointMs), generation: activeGeneration) { [weak self] in
+                guard let self,
+                      let reading = dutyProbe.dutyReading(),
+                      reading.isEnabled,
+                      reading.duty >= self.escapedDutyThreshold else {
+                    return
+                }
+
+                try self.controller.setBrightness(0)
+            }
+        }
     }
 
-    /// Sub-events stagger the off fade and any corrective re-anchors so brightness and flicker tune independently.
-    private func scheduleSubCycleEvents(profile: CoreBrightnessFadeProfile, generation activeGeneration: Int) {
-        let fadeDelay = profile.anchorHoldIntervalMs
-        scheduleWrite(delayMs: fadeDelay, generation: activeGeneration) { [weak self] in
+    /// The first cycle after enabling schedules its off fade and corrections from the anchor timestamp.
+    private func scheduleCycleTail(
+        profile: CoreBrightnessFadeProfile,
+        generation activeGeneration: Int,
+        cycleStart: DispatchTime
+    ) {
+        scheduleWrite(
+            deadline: cycleStart + .milliseconds(profile.anchorHoldIntervalMs),
+            generation: activeGeneration
+        ) { [weak self] in
             try self?.controller.setBrightness(0, fadeSpeed: profile.fadeSpeed)
         }
 
+        scheduleCorrections(profile: profile, generation: activeGeneration, cycleStart: cycleStart)
+        scheduleWatchdog(profile: profile, generation: activeGeneration, cycleStart: cycleStart)
+    }
+
+    /// Corrections use the same animated path because slider-like movement is what enters the hidden low range.
+    private func scheduleCorrections(
+        profile: CoreBrightnessFadeProfile,
+        generation activeGeneration: Int,
+        cycleStart: DispatchTime
+    ) {
+        guard profile.correctionCount > 0 else {
+            return
+        }
+
+        let fadeDelay = profile.anchorHoldIntervalMs
         let boost = currentStartupBoost(profile: profile)
 
-        // Corrections use the same animated path because slider-like movement is what enters the hidden low range.
-        for index in 0..<max(profile.correctionCount, 0) {
+        for index in 0..<profile.correctionCount {
             let baseDelay = profile.anchorHoldMs
                 + profile.fadeDelayBeforeReanchorMs
                 + index * profile.correctionSpacingMs
             let correctionDelay = max(baseDelay + jitter(profile.jitterMs), fadeDelay + 1)
             let correctionLevel = profile.correctionLevel(index: index, boost: boost)
 
-            scheduleWrite(delayMs: correctionDelay, generation: activeGeneration) { [weak self] in
+            scheduleWrite(deadline: cycleStart + .milliseconds(correctionDelay), generation: activeGeneration) { [weak self] in
                 try self?.controller.setBrightness(correctionLevel, fadeSpeed: profile.fadeSpeed)
             }
         }
-    }
-
-    /// Reads brightness on a throttle and reasserts the anchor when the keyboard has drifted below a small fraction of it.
-    private func applyRecoveryIfNeeded(profile: CoreBrightnessFadeProfile) -> Bool {
-        cyclesSinceRecoveryCheck += 1
-        guard cyclesSinceRecoveryCheck >= recoveryCheckInterval else {
-            return false
-        }
-        cyclesSinceRecoveryCheck = 0
-
-        guard let observed = try? controller.getBrightness() else {
-            return false
-        }
-
-        let recoveryThreshold = profile.anchorBrightness * 0.25
-        guard observed < recoveryThreshold else {
-            return false
-        }
-
-        // Recovery still uses animation so the next off leg starts from the same path as a manual slider gesture.
-        try? controller.setBrightness(min(profile.anchorWriteLevel, profile.maxPulseBrightness), fadeSpeed: profile.fadeSpeed)
-        return true
     }
 
     /// Re-anchors through CoreBrightness animation so each cycle resembles dragging the native slider back on.
@@ -214,11 +260,11 @@ final class SubMinimumEngine {
 
     /// Centralizes generation-guarded async writes so every sub-event respects start/stop cancellation.
     private func scheduleWrite(
-        delayMs: Int,
+        deadline: DispatchTime,
         generation activeGeneration: Int,
         write: @escaping () throws -> Void
     ) {
-        engineQueue.asyncAfter(deadline: .now() + .milliseconds(delayMs)) { [weak self] in
+        engineQueue.asyncAfter(deadline: deadline) { [weak self] in
             guard let self, self.isRunning, activeGeneration == self.generation else {
                 return
             }
@@ -237,19 +283,33 @@ final class SubMinimumEngine {
         return Int.random(in: -amount...amount)
     }
 
-    /// A zero-sum phase pattern prevents native animation lockstep without creating a long-run brightness drift.
-    private func cycleInterval(for profile: CoreBrightnessFadeProfile) -> Int {
-        max(profile.timerIntervalMs + cycleDither(profile.jitterMs), profile.anchorHoldIntervalMs + 4)
-    }
-
-    /// Deterministic de-phasing avoids rare long or short random intervals that read as large brightness spikes.
+    /// Alternating a small phase offset inside the cycle de-phases CoreBrightness' own animation cadence
+    /// without perturbing the timer grid, so long-run average brightness is unaffected.
     private func cycleDither(_ amount: Int) -> Int {
         guard amount > 0 else { return 0 }
 
         let clampedAmount = min(amount, HoldProfileRange.jitterMs.upperBound)
-        let pattern = [-clampedAmount, 0, clampedAmount, 0]
-        let offset = pattern[cycleDitherIndex % pattern.count]
+        let offset = cycleDitherIndex.isMultiple(of: 2) ? 0 : clampedAmount
         cycleDitherIndex += 1
         return offset
+    }
+
+    /// Mach timebase conversion is cached because it is constant for the life of the process.
+    private static let machTimebase: mach_timebase_info_data_t = {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return info
+    }()
+
+    /// `mach_wait_until` holds the bright window to sub-millisecond precision; dispatch `asyncAfter`
+    /// carries millisecond-scale, load-dependent slop that the eye reads as brightness flicker.
+    private func preciseWait(milliseconds: Int) {
+        guard milliseconds > 0 else {
+            return
+        }
+
+        let nanoseconds = UInt64(milliseconds) * 1_000_000
+        let ticks = nanoseconds * UInt64(Self.machTimebase.denom) / UInt64(Self.machTimebase.numer)
+        mach_wait_until(mach_absolute_time() + ticks)
     }
 }

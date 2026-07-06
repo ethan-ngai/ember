@@ -84,19 +84,24 @@ enum SubMinimumLevel: String, CaseIterable, Codable, Identifiable {
     }
 
     /// Ten anchors keep picker choices readable while the slider interpolates between them.
+    ///
+    /// Fade speed is pinned at 8 on every preset: PWM-register captures show backlightd's up-ramp
+    /// first step is duty 1/960 at speeds >= 6 but duty 2-69 at speeds <= 5, where each escaped
+    /// step renders as a visible flash. At speed 8 the per-pulse light output is constant
+    /// (measured energy CV 0.02 vs 3.2 at speed 4), so brightness is set purely by pulse density.
     private static let presets: [
         (cycleMs: Int, anchorHoldMs: Int, fadeSpeed: Int32, fadeDelayBeforeReanchorMs: Int, jitterMs: Int)
     ] = [
-        (66, 2, 6, 38, 1),
-        (61, 2, 6, 35, 1),
-        (57, 2, 5, 32, 1),
-        (52, 2, 5, 29, 1),
-        (47, 2, 4, 26, 1),
-        (43, 2, 4, 23, 1),
-        (38, 3, 4, 21, 1),
-        (34, 4, 4, 17, 1),
-        (30, 5, 4, 13, 1),
-        (26, 6, 4, 8, 1),
+        (66, 2, 8, 38, 0),
+        (61, 2, 8, 35, 0),
+        (57, 2, 8, 32, 0),
+        (52, 2, 8, 29, 0),
+        (47, 2, 8, 26, 0),
+        (43, 2, 8, 23, 0),
+        (38, 3, 8, 21, 0),
+        (34, 4, 8, 17, 0),
+        (30, 5, 8, 13, 0),
+        (26, 6, 8, 8, 0),
     ]
 
     /// Rounded interpolation is deliberate because CoreBrightness timing knobs are millisecond/integer based.
@@ -215,7 +220,7 @@ struct HoldProfile: Codable, Equatable {
     var correctionCount: Int
     /// Spacing between corrective re-anchors when `correctionCount` is greater than 1.
     var correctionSpacingMs: Int
-    /// Bounded phase offset breaks up perfectly periodic flicker without changing the long-run brightness average.
+    /// Optional phase offset is kept for manual tuning, but shipped profiles default to stable cadence.
     var jitterMs: Int
     /// Response curve applied to anchor and correction levels so perceived brightness scales smoothly at the low end.
     var dimmingCurve: DimmingCurve

@@ -28,4 +28,14 @@ final class KeyboardBacklightController: KeyboardBrightnessBackend {
     func setBrightness(_ value: Double, fadeSpeed: Int32) throws {
         try primary.setBrightness(value, fadeSpeed: fadeSpeed)
     }
+
+    /// Claiming must reach the CoreBrightness backend; the protocol default would silently no-op here.
+    func beginExclusiveControl() {
+        primary.beginExclusiveControl()
+    }
+
+    /// Restores system idle dim and auto-brightness behavior after the engine stops.
+    func endExclusiveControl() {
+        primary.endExclusiveControl()
+    }
 }

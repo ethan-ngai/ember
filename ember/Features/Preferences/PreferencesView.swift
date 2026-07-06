@@ -353,14 +353,6 @@ struct PreferencesView: View {
                 step: 50,
                 format: { String(format: "%.0f", $0) }
             )
-
-            Toggle(
-                "Adaptive recovery",
-                isOn: Binding(
-                    get: { model.currentLevelProfile.adaptiveRecoveryEnabled },
-                    set: { newValue in model.updateCurrentLevelProfile { profile in profile.adaptiveRecoveryEnabled = newValue } }
-                )
-            )
         }
         .padding(.top, 8)
     }
