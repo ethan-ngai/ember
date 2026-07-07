@@ -25,6 +25,17 @@ struct MenuBarContentView: View {
                 .help("Settings")
             }
 
+            Picker("Preset", selection: presetSelectionBinding) {
+                Label("Custom", systemImage: "slider.horizontal.3")
+                    .tag(PresetSelection.custom)
+
+                ForEach(KeyboardBrightnessPreset.allCases) { preset in
+                    Label(preset.title, systemImage: preset.systemImage)
+                        .tag(PresetSelection.preset(preset))
+                }
+            }
+            .pickerStyle(.menu)
+
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("Keyboard Brightness")
@@ -73,6 +84,26 @@ struct MenuBarContentView: View {
             }
         )
     }
+
+    /// Picker selection includes Custom so manual slider changes remain visible.
+    private var presetSelectionBinding: Binding<PresetSelection> {
+        Binding(
+            get: {
+                model.preferences.selectedPreset.map(PresetSelection.preset) ?? .custom
+            },
+            set: { selection in
+                if case .preset(let preset) = selection {
+                    model.setPreset(preset)
+                }
+            }
+        )
+    }
+}
+
+/// Shared picker value for preset menus that need a non-actionable Custom state.
+enum PresetSelection: Hashable {
+    case custom
+    case preset(KeyboardBrightnessPreset)
 }
 
 /// Unified brightness control with measured sub-minimum anchors shown on the track.

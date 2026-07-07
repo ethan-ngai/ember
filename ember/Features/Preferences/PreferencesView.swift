@@ -48,6 +48,18 @@ struct PreferencesView: View {
 
     private var dimmingPage: some View {
         VStack(alignment: .leading, spacing: 16) {
+            Picker("Preset", selection: presetSelectionBinding) {
+                Label("Custom", systemImage: "slider.horizontal.3")
+                    .tag(PresetSelection.custom)
+
+                ForEach(KeyboardBrightnessPreset.allCases) { preset in
+                    Label(preset.title, systemImage: preset.systemImage)
+                        .tag(PresetSelection.preset(preset))
+                }
+            }
+            .pickerStyle(.menu)
+            .frame(width: 320)
+
             HStack {
                 Text("Keyboard Brightness")
                 Spacer()
@@ -65,64 +77,145 @@ struct PreferencesView: View {
 
     private var systemPage: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Toggle(
-                "Launch at Login",
-                isOn: Binding(
-                    get: { model.preferences.launchAtLogin },
-                    set: model.setLaunchAtLogin
-                )
-            )
-
-            Toggle(
-                "Pause on Battery Saver",
-                isOn: Binding(
-                    get: { model.preferences.pauseOnBatterySaver },
-                    set: model.setPauseOnBatterySaver
-                )
-            )
-
-            HStack(spacing: 8) {
+            settingsSection("General") {
                 Toggle(
-                    "Enable shortcut - ",
+                    "Launch at Login",
                     isOn: Binding(
-                        get: { model.preferences.keyboardBrightnessShortcutsEnabled },
-                        set: model.setKeyboardBrightnessShortcutsEnabled
+                        get: { model.preferences.launchAtLogin },
+                        set: model.setLaunchAtLogin
                     )
                 )
 
-                Picker("", selection: shortcutModifierBinding) {
-                    ForEach(KeyboardBrightnessShortcutModifier.allCases) { modifier in
-                        Label(modifier.title, systemImage: modifier.systemImage)
-                            .tag(modifier)
+                HStack(spacing: 8) {
+                    Toggle(
+                        "Enable shortcut - ",
+                        isOn: Binding(
+                            get: { model.preferences.keyboardBrightnessShortcutsEnabled },
+                            set: model.setKeyboardBrightnessShortcutsEnabled
+                        )
+                    )
+
+                    Picker("", selection: shortcutModifierBinding) {
+                        ForEach(KeyboardBrightnessShortcutModifier.allCases) { modifier in
+                            Label(modifier.title, systemImage: modifier.systemImage)
+                                .tag(modifier)
+                        }
                     }
+                    .labelsHidden()
+                    .frame(width: 105)
+                    .disabled(!model.preferences.keyboardBrightnessShortcutsEnabled)
+
+                    Text("+")
+                        .foregroundStyle(.secondary)
+
+                    Image(systemName: "sun.min")
+                        .imageScale(.medium)
+                        .help("Brightness Down")
+
+                    Text("/")
+                        .foregroundStyle(.secondary)
+
+                    Image(systemName: "sun.max")
+                        .imageScale(.medium)
+                        .help("Brightness Up")
                 }
-                .labelsHidden()
-                .frame(width: 105)
-                .disabled(!model.preferences.keyboardBrightnessShortcutsEnabled)
-
-                Text("+")
-                    .foregroundStyle(.secondary)
-
-                Image(systemName: "sun.min")
-                    .imageScale(.medium)
-                    .help("Brightness Down")
-
-                Text("/")
-                    .foregroundStyle(.secondary)
-
-                Image(systemName: "sun.max")
-                    .imageScale(.medium)
-                    .help("Brightness Up")
+                .help("The selected modifier plus the screen brightness keys controls keyboard brightness.")
             }
-            .help("The selected modifier plus the screen brightness keys controls keyboard brightness.")
+
+            settingsSection("Automation") {
+                Toggle(
+                    "Disable on Battery Saver",
+                    isOn: Binding(
+                        get: { model.preferences.pauseOnBatterySaver },
+                        set: model.setDisableOnBatterySaver
+                    )
+                )
+
+                Toggle(
+                    "Disable on external keyboard",
+                    isOn: Binding(
+                        get: { model.preferences.automation.disableOnExternalKeyboard },
+                        set: model.setDisableOnExternalKeyboard
+                    )
+                )
+
+                Toggle(
+                    "Disable on external monitor/display",
+                    isOn: Binding(
+                        get: { model.preferences.automation.disableOnExternalDisplay },
+                        set: model.setDisableOnExternalDisplay
+                    )
+                )
+
+                HStack(spacing: 8) {
+                    Toggle(
+                        "Enable",
+                        isOn: Binding(
+                            get: { model.preferences.automation.enableOnSleepMode },
+                            set: model.setEnableOnSleepMode
+                        )
+                    )
+
+                    presetPicker(selection: sleepModePresetBinding)
+                        .disabled(!model.preferences.automation.enableOnSleepMode)
+
+                    Text("on sleep mode")
+                }
+
+                HStack(spacing: 8) {
+                    Toggle(
+                        "Enable",
+                        isOn: Binding(
+                            get: { model.preferences.automation.enableDuringTimeRange },
+                            set: model.setEnableDuringTimeRange
+                        )
+                    )
+
+                    presetPicker(selection: timeRangePresetBinding)
+                        .disabled(!model.preferences.automation.enableDuringTimeRange)
+
+                    Text("from")
+
+                    DatePicker(
+                        "",
+                        selection: automationStartDateBinding,
+                        displayedComponents: .hourAndMinute
+                    )
+                    .labelsHidden()
+                    .disabled(!model.preferences.automation.enableDuringTimeRange)
+
+                    Text("to")
+                        .foregroundStyle(.secondary)
+
+                    DatePicker(
+                        "",
+                        selection: automationEndDateBinding,
+                        displayedComponents: .hourAndMinute
+                    )
+                    .labelsHidden()
+                    .disabled(!model.preferences.automation.enableDuringTimeRange)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+            }
         }
     }
 
     /// Mirrors the copyable diagnostics report.
     private var diagnosticsPage: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(model.diagnostics.fields) { field in
-                diagnosticRow(field.label, field.value)
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(model.diagnostics.fields) { field in
+                    diagnosticRow(field.label, field.value)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Automation")
+                    .font(.headline)
+
+                ForEach(model.automationDiagnosticFields) { field in
+                    diagnosticRow(field.label, field.value)
+                }
             }
 
             HStack {
@@ -166,11 +259,97 @@ struct PreferencesView: View {
         )
     }
 
+    private var presetSelectionBinding: Binding<PresetSelection> {
+        Binding(
+            get: {
+                model.preferences.selectedPreset.map(PresetSelection.preset) ?? .custom
+            },
+            set: { selection in
+                if case .preset(let preset) = selection {
+                    model.setPreset(preset)
+                }
+            }
+        )
+    }
+
     private var shortcutModifierBinding: Binding<KeyboardBrightnessShortcutModifier> {
         Binding(
             get: { model.preferences.keyboardBrightnessShortcutModifier },
             set: model.setKeyboardBrightnessShortcutModifier
         )
+    }
+
+    private var sleepModePresetBinding: Binding<KeyboardBrightnessPreset> {
+        Binding(
+            get: { model.preferences.automation.sleepModePreset },
+            set: model.setSleepModePreset
+        )
+    }
+
+    private var timeRangePresetBinding: Binding<KeyboardBrightnessPreset> {
+        Binding(
+            get: { model.preferences.automation.timeRangePreset },
+            set: model.setTimeRangePreset
+        )
+    }
+
+    private var automationStartDateBinding: Binding<Date> {
+        automationDateBinding(
+            get: { model.preferences.automation.startTime },
+            set: model.setAutomationStartTime
+        )
+    }
+
+    private var automationEndDateBinding: Binding<Date> {
+        automationDateBinding(
+            get: { model.preferences.automation.endTime },
+            set: model.setAutomationEndTime
+        )
+    }
+
+    /// DatePicker needs Date, while persistence only needs local minutes since midnight.
+    private func automationDateBinding(
+        get: @escaping () -> EmberAutomationTime,
+        set: @escaping (EmberAutomationTime) -> Void
+    ) -> Binding<Date> {
+        Binding(
+            get: {
+                Calendar.current.startOfDay(for: Date())
+                    .addingTimeInterval(TimeInterval(get().minutesAfterMidnight * 60))
+            },
+            set: { date in
+                let components = Calendar.current.dateComponents([.hour, .minute], from: date)
+                set(EmberAutomationTime(
+                    hour: components.hour ?? 0,
+                    minute: components.minute ?? 0
+                ))
+            }
+        )
+    }
+
+    private func presetPicker(selection: Binding<KeyboardBrightnessPreset>) -> some View {
+        Picker("Preset", selection: selection) {
+            ForEach(KeyboardBrightnessPreset.allCases) { preset in
+                Label(preset.title, systemImage: preset.systemImage)
+                    .tag(preset)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .frame(width: 132)
+    }
+
+    private func settingsSection<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.headline)
+
+            content()
+        }
+        .frame(maxWidth: 460, alignment: .leading)
     }
 }
 

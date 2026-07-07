@@ -3,14 +3,15 @@ import Foundation
 
 /// Maintains below-minimum keyboard illumination through CoreBrightness fade animation.
 ///
-/// Two modes, chosen by hardware capability:
+/// Two modes, chosen by the profile and hardware capability:
 ///
-/// **Servo (primary, needs the PWM duty probe):** `setBrightness:fadeSpeed:` treats fade speed as
-/// duration. Slow fades step PWM duty through the hidden 1...68 range, one tick per
+/// **Servo (steady levels, needs the PWM duty probe):** `setBrightness:fadeSpeed:` treats fade
+/// speed as duration. Slow fades step PWM duty through the hidden 1...68 range, one tick per
 /// ~16.7 ms evaluation. The servo reads the live duty register every few milliseconds and retargets
 /// the animation only when duty crosses the setpoint band.
 ///
-/// **Strobe (fallback):** strict repeating pulses at 15-38 Hz with `mach_wait_until` holds.
+/// **Strobe (gated levels below steady duty 1, and full fallback without the probe):** strict
+/// repeating pulses at 15-38 Hz with `mach_wait_until` holds.
 final class SubMinimumEngine {
     private let backend: KeyboardBrightnessBackend
     private let dutyProbe: KeyboardDutyProbing?
@@ -40,6 +41,21 @@ final class SubMinimumEngine {
     private let servoApproachRampMs: Int32 = 500
     /// Distance threshold for the faster approach ramp.
     private let servoApproachDistance = 5
+
+    /// Set when the current pulse already triggered a phase hop, so two escape checks cannot
+    /// double-nudge one cycle.
+    private var strobeEscapeHandled = false
+    /// Absolute time the next pulse's anchor write should land; the dispatch timer fires early and
+    /// `mach_wait_until` closes the gap, keeping the write phase sub-millisecond stable.
+    private var strobeGridTarget: DispatchTime?
+    /// Dispatch timer lead absorbing its wake jitter; the precise wait consumes the remainder.
+    private let strobeTimerLeadMs = 4
+    /// Phase hop applied when a pulse renders above duty 1: shifts the write phase out of the
+    /// render clock's latch window, where blind writes produce double-bright frames.
+    private let strobeEscapeNudgeMicroseconds = 4_000
+    /// Probe-read offsets after the anchor write; together they cover the full window in which an
+    /// escaped (duty >= 2) frame is visible in the duty register.
+    private let strobeEscapeCheckOffsetsMs = [10, 20]
 
     /// Uses direct CoreBrightness writes; optional duty probe enables servo mode.
     init(backend: KeyboardBrightnessBackend, dutyProbe: KeyboardDutyProbing? = nil) {
@@ -78,20 +94,23 @@ final class SubMinimumEngine {
                 restoreBrightness = try backend.getBrightness()
             }
 
+            let useServo = dutyProbe != nil && profile.servoTargetDuty != nil
+
             if isRunning {
-                if servoActive {
-                    servoTargetDuty = profile.servoTargetDuty
-                } else {
+                if servoActive, useServo {
+                    servoTargetDuty = profile.servoTargetDuty ?? servoTargetDuty
+                } else if !servoActive, !useServo {
                     retimeKeepingPhase(profile: profile)
+                } else {
+                    // Crossing the steady/gated boundary swaps control laws in place; the claim
+                    // and restore level are untouched.
+                    try activate(profile: profile, servo: useServo)
                 }
                 return true
             }
 
-            if dutyProbe != nil {
-                try startServoOnEngineQueue(profile: profile)
-            } else {
-                try startStrobeOnEngineQueue(profile: profile)
-            }
+            backend.beginExclusiveControl()
+            try activate(profile: profile, servo: useServo)
             return true
         } catch {
             cycleTimer?.cancel()
@@ -104,32 +123,37 @@ final class SubMinimumEngine {
         }
     }
 
-    /// Starts with the fast approach ramp; the tick loop controls from the first crossing.
-    private func startServoOnEngineQueue(profile: SubMinimumProfile) throws {
-        backend.beginExclusiveControl()
-        servoActive = true
-        servoTargetDuty = profile.servoTargetDuty
-        servoHeadingUp = true
-        servoLastDuty = -1
-        servoTickCount = 0
-        servoLastMovementTick = 0
-        servoStallRetries = 0
-        try backend.setBrightness(anchorLevel, fadeSpeed: servoApproachRampMs)
-        isRunning = true
+    /// Starts or swaps the control law; the caller owns the claim and restore level.
+    /// Servo starts with the fast approach ramp; strobe anchors its first pulse synchronously and
+    /// queues the off fade so enabling never blocks the caller.
+    private func activate(profile: SubMinimumProfile, servo: Bool) throws {
         generation += 1
-        installServoTimer(generation: generation)
-    }
+        cycleTimer?.cancel()
+        cycleTimer = nil
+        lastCycleStart = nil
+        strobeGridTarget = nil
+        servoActive = servo
 
-    /// First strobe pulse anchors synchronously; off fade is queued to avoid blocking startup.
-    private func startStrobeOnEngineQueue(profile: SubMinimumProfile) throws {
-        backend.beginExclusiveControl()
-        let cycleStart = DispatchTime.now()
-        try backend.setBrightness(anchorLevel, fadeSpeed: profile.fadeSpeed)
-        isRunning = true
-        lastCycleStart = cycleStart
-        generation += 1
-        scheduleFirstOffFade(profile: profile, generation: generation, cycleStart: cycleStart)
-        installTimer(profile: profile, firstDeadline: cycleStart + .milliseconds(profile.timerIntervalMs))
+        if servo {
+            servoTargetDuty = profile.servoTargetDuty ?? 1
+            servoHeadingUp = true
+            servoLastDuty = -1
+            servoTickCount = 0
+            servoLastMovementTick = 0
+            servoStallRetries = 0
+            try backend.setBrightness(anchorLevel, fadeSpeed: servoApproachRampMs)
+            isRunning = true
+            installServoTimer(generation: generation)
+        } else {
+            let cycleStart = DispatchTime.now()
+            try backend.setBrightness(anchorLevel, fadeSpeed: profile.fadeSpeed)
+            isRunning = true
+            lastCycleStart = cycleStart
+            strobeEscapeHandled = false
+            scheduleFirstOffFade(profile: profile, generation: generation, cycleStart: cycleStart)
+            scheduleEscapeChecks(profile: profile, generation: generation, cycleStart: cycleStart)
+            installTimer(profile: profile, firstPulseAt: cycleStart + .microseconds(profile.pulsePeriodMicroseconds))
+        }
     }
 
     /// Timer-safe stop path; caller is already on the engine queue.
@@ -138,6 +162,7 @@ final class SubMinimumEngine {
         cycleTimer?.cancel()
         cycleTimer = nil
         lastCycleStart = nil
+        strobeGridTarget = nil
         servoActive = false
         servoHeadingUp = false
 
@@ -211,14 +236,16 @@ final class SubMinimumEngine {
         }
     }
 
-    /// Absolute pulse grid; late wakes do not shift the schedule.
-    private func installTimer(profile: SubMinimumProfile, firstDeadline: DispatchTime) {
+    /// Absolute pulse grid; late wakes do not shift the schedule. The dispatch timer fires ahead of
+    /// each grid point and the pulse path precision-waits onto it.
+    private func installTimer(profile: SubMinimumProfile, firstPulseAt: DispatchTime) {
         cycleTimer?.cancel()
+        strobeGridTarget = firstPulseAt
 
         let timer = DispatchSource.makeTimerSource(flags: .strict, queue: engineQueue)
         timer.schedule(
-            deadline: firstDeadline,
-            repeating: .milliseconds(profile.timerIntervalMs)
+            deadline: firstPulseAt - .milliseconds(strobeTimerLeadMs),
+            repeating: .microseconds(profile.pulsePeriodMicroseconds)
         )
         let activeGeneration = generation
         timer.setEventHandler { [weak self] in
@@ -231,18 +258,24 @@ final class SubMinimumEngine {
     /// Retimes from the previous pulse without canceling pending writes.
     private func retimeKeepingPhase(profile: SubMinimumProfile) {
         let anchor = lastCycleStart ?? DispatchTime.now()
-        let proposed = anchor + .milliseconds(profile.timerIntervalMs)
+        let proposed = anchor + .microseconds(profile.pulsePeriodMicroseconds)
         let earliest = DispatchTime.now() + .milliseconds(1)
-        installTimer(profile: profile, firstDeadline: max(proposed, earliest))
+        installTimer(profile: profile, firstPulseAt: max(proposed, earliest))
     }
 
-    /// Synchronous pulse path; bright-window jitter is sub-millisecond.
+    /// Synchronous pulse path; anchor phase and bright-window jitter are both sub-millisecond.
     private func performCycle(profile: SubMinimumProfile, generation activeGeneration: Int) {
         guard isRunning, activeGeneration == generation else {
             return
         }
 
-        lastCycleStart = DispatchTime.now()
+        let gridTarget = strobeGridTarget ?? DispatchTime.now()
+        preciseWait(until: gridTarget)
+        strobeGridTarget = gridTarget + .microseconds(profile.pulsePeriodMicroseconds)
+
+        let cycleStart = DispatchTime.now()
+        lastCycleStart = cycleStart
+        strobeEscapeHandled = false
 
         do {
             try backend.setBrightness(anchorLevel, fadeSpeed: profile.fadeSpeed)
@@ -251,6 +284,40 @@ final class SubMinimumEngine {
             try backend.setBrightness(0, fadeSpeed: profile.fadeSpeed)
         } catch {
             stopOnEngineQueue(restore: true)
+            return
+        }
+
+        scheduleEscapeChecks(profile: profile, generation: activeGeneration, cycleStart: cycleStart)
+    }
+
+    /// Blind pulses occasionally render duty 2 (double brightness) when the anchor write lands in
+    /// the render clock's latch window; the frame cannot be truncated, but the probe can see it and
+    /// hop the pulse grid's phase out of the window so it does not recur.
+    private func scheduleEscapeChecks(
+        profile: SubMinimumProfile,
+        generation activeGeneration: Int,
+        cycleStart: DispatchTime
+    ) {
+        guard dutyProbe != nil else {
+            return
+        }
+
+        for offsetMs in strobeEscapeCheckOffsetsMs {
+            engineQueue.asyncAfter(deadline: cycleStart + .milliseconds(offsetMs)) { [weak self] in
+                guard let self, self.isRunning, !self.servoActive,
+                      activeGeneration == self.generation, !self.strobeEscapeHandled else {
+                    return
+                }
+                guard let reading = self.dutyProbe?.dutyReading(),
+                      reading.isEnabled, reading.duty >= 2 else {
+                    return
+                }
+
+                self.strobeEscapeHandled = true
+                let anchor = self.lastCycleStart ?? DispatchTime.now()
+                let nudged = anchor + .microseconds(profile.pulsePeriodMicroseconds + self.strobeEscapeNudgeMicroseconds)
+                self.installTimer(profile: profile, firstPulseAt: max(nudged, DispatchTime.now() + .milliseconds(1)))
+            }
         }
     }
 
@@ -289,5 +356,15 @@ final class SubMinimumEngine {
         let nanoseconds = UInt64(milliseconds) * 1_000_000
         let ticks = nanoseconds * UInt64(Self.machTimebase.denom) / UInt64(Self.machTimebase.numer)
         mach_wait_until(mach_absolute_time() + ticks)
+    }
+
+    /// Absolute-deadline variant; a no-op when the deadline already passed (late timer wake).
+    private func preciseWait(until deadline: DispatchTime) {
+        guard deadline > DispatchTime.now() else {
+            return
+        }
+
+        let ticks = deadline.uptimeNanoseconds * UInt64(Self.machTimebase.denom) / UInt64(Self.machTimebase.numer)
+        mach_wait_until(ticks)
     }
 }
