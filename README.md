@@ -24,7 +24,7 @@ Ember needs macOS 14 or later and an Apple silicon MacBook with a backlit keyboa
 
 ## Features
 
-- One slider from off to full brightness. Click the flame to turn dimming on or off.
+- One slider from off to full brightness. Click the flame to turn dimming on or off. Both are in the menu bar panel and in Settings.
 - ⇧ + the brightness keys changes the keyboard instead of the display (needs Accessibility access). The modifier is up to you, and you can record your own shortcuts alongside.
 - Dims at set times or in Dark Mode, with its own brightness.
 - Turns the keys off when you are idle, if you want it to. While Ember holds a level, the macOS setting for this does not apply.

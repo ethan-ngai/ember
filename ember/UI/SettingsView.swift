@@ -78,6 +78,12 @@ struct GeneralSettings: View {
     var body: some View {
         Form {
             Section {
+                LevelControls(model: model) {
+                    Button("Quit Ember") { NSApp.terminate(nil) }
+                }
+                .padding(.vertical, 4)
+            }
+            Section {
                 SettingRow(title: "Open at login") {
                     Toggle("Open at login", isOn: Binding(
                         get: { model.launchesAtLogin }, set: model.setLaunchesAtLogin
@@ -119,6 +125,10 @@ struct GeneralSettings: View {
                     }
                 }
             }
+        }
+        // The window can stay open while the brightness is changed in Control Center.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.adoptSystemLevel()
         }
         .task(id: didCopy) {
             guard didCopy, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
