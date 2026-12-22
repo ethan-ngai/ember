@@ -30,7 +30,5 @@
 	<true/>
 	<key>NSAccentColorName</key>
 	<string>AccentColor</string>
-	<key>NSInputMonitoringUsageDescription</key>
-	<string>Ember uses your chosen modifier plus the screen brightness keys to control keyboard brightness when enabled.</string>
 </dict>
 </plist>

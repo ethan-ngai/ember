@@ -6,28 +6,32 @@ Ember is a macOS menu bar app for making the built-in keyboard backlight dimmer 
 
 It is built for dark rooms: working late without a glowing keyboard, watching a movie with the lights off, or keeping just enough key illumination to stay oriented without lighting up the room.
 
-Ember achieves sub-minimum brightness with CoreBrightness and keyboard backlight timing behavior. At the lowest levels, it uses brief pulses against the hardware's minimum brightness/off animation. On hardware where the PWM duty probe is available, Ember can also use a servo loop to hold steady hidden duty levels below the native minimum; below that steady floor, it falls back to pulsing individual low-duty frames.
+## How it works
 
-## Installation/Usage
+macOS will only hold the keyboard backlight at "off" or at its minimum and above. When it fades between the two, though, it passes through every level in between. Ember starts such a fade, stops at the level you picked, and then keeps reversing the slowest possible fade before it moves the light by even one step. The LEDs see a constant signal, so there is nothing to flicker.
 
-Ember currently builds from source:
+The lowest level is a single step of the backlight's 960-step dimmer, about 2% of the light at Apple's minimum. Ember never pulses the light to go lower, because that is visible as flicker.
+
+The details are documented in [DutyHolder.swift](ember/Backlight/DutyHolder.swift).
+
+## Installation
+
+Ember needs macOS 14 or later and an Apple silicon MacBook with a backlit keyboard. It currently builds from source:
 
 1. Open `ember.xcodeproj` in Xcode.
 2. Select the `ember` scheme.
-3. Build and run the app on macOS 13 or newer.
-4. Use the menu bar control to choose a preset or drag the keyboard brightness slider into the sub-minimum range.
+3. Build and run, then click the Ember icon in the menu bar.
 
-The Settings window includes launch-at-login, keyboard brightness shortcut, automation, and diagnostics controls.
+## Features
 
-Because Ember uses private CoreBrightness behavior, macOS updates or unsupported hardware may change how well the sub-minimum engine works. Use Diagnostics from Settings when reporting hardware-specific behavior.
+- One slider from off to full brightness. Click the flame to turn dimming on or off.
+- ⇧ + the brightness keys changes the keyboard instead of the display (needs Accessibility access). The modifier is up to you, and you can record your own shortcuts alongside.
+- Dims at set times or in Dark Mode, with its own brightness.
+- Turns the keys off when you are idle, if you want it to. While Ember holds a level, the macOS setting for this does not apply.
+- Pauses or turns the keys off while an external keyboard or display is connected, or in Low Power Mode, if you want it to.
+- Steps aside when you change the brightness in Control Center, and restores your previous brightness when you quit.
 
-## Highlights
-
-- Sub-minimum keyboard brightness below Apple's native lowest level.
-- Presets for Off, Minimum, Night, Dim, and Standard.
-- Unified slider for regular and hidden brightness ranges.
-- Keyboard brightness shortcut customization.
-- Automation for Battery Saver, external keyboards, external displays, sleep mode, and time windows.
+Ember relies on the private CoreBrightness framework, so a macOS update can break it. If something looks wrong, include the text from Settings > General > Diagnostics in your report.
 
 ## Contributing
 
