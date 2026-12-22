@@ -22,7 +22,7 @@ struct MenuPanel: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            FlameButton(level: model.level) {
+            FlameButton(isOn: model.level.isDim) {
                 withAnimation(reduceMotion ? nil : .level) { model.setDimming(!model.level.isDim) }
             }
             .onHover { isFlameHovered = $0 }
@@ -63,21 +63,19 @@ struct MenuPanel: View {
     }
 }
 
-/// Switches dimming, and glows as brightly as the keys do.
+/// Switches dimming.
 private struct FlameButton: View {
-    let level: KeyboardLevel
+    let isOn: Bool
     let action: () -> Void
     @State private var isHovered = false
 
     var body: some View {
-        let isOn = level.isDim
         Button(action: action) {
             Image("MenuBarIcon")
                 .renderingMode(.template)
                 .foregroundStyle(isOn ? .white : .detail)
                 .frame(width: 34, height: 34)
                 .background(isOn ? .ember : isHovered ? .hoveredTile : .tile, in: .circle)
-                .shadow(color: .ember.opacity(isOn ? 0.6 : 0), radius: 2 + 12 * level.sliderPosition)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
