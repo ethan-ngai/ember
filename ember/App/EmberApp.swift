@@ -17,6 +17,19 @@ struct EmberApp: App {
         Settings {
             SettingsView(model: delegate.model)
         }
+        .commands {
+            // The File menu only exists if something is in it.
+            CommandGroup(replacing: .newItem) {
+                Button("Copy Diagnostics") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(delegate.model.diagnostics, forType: .string)
+                }
+            }
+            // The standard item opens a help book, which Ember does not have.
+            CommandGroup(replacing: .help) {
+                Link("Ember Help", destination: URL(string: "https://github.com/ethan-ngai/ember#readme")!)
+            }
+        }
     }
 }
 

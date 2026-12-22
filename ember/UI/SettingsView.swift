@@ -40,6 +40,12 @@ struct SettingsView: View {
         }
         .tint(.ember)
         .frame(width: 640, height: 400)
+        // Only regular apps get menus at the top of the screen, so be one while the window is open.
+        .onAppear {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        .onDisappear { NSApp.setActivationPolicy(.accessory) }
     }
 }
 
