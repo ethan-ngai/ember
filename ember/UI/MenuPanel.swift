@@ -5,29 +5,6 @@ struct MenuPanel: View {
     let model: AppModel
     @Environment(\.openSettings) private var openSettings
     @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        LevelControls(model: model) {
-            RoundButton(title: "Settings", symbol: "gearshape.fill") {
-                dismiss()
-                openSettings()
-                // Menu bar apps are never frontmost by themselves.
-                NSApp.activate(ignoringOtherApps: true)
-            }
-            .keyboardShortcut(",")
-            RoundButton(title: "Quit Ember", symbol: "power") { NSApp.terminate(nil) }
-                .keyboardShortcut("q")
-        }
-        .padding(Metrics.panelPadding)
-        .frame(width: Metrics.panelWidth)
-    }
-}
-
-/// The dimming switch, what the keyboard is doing and the brightness slider, for the panel and Settings.
-struct LevelControls<Accessory: View>: View {
-    let model: AppModel
-    /// Goes at the end of the first line.
-    @ViewBuilder let accessory: Accessory
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isFlameHovered = false
 
@@ -38,6 +15,8 @@ struct LevelControls<Accessory: View>: View {
                 LevelSlider(level: Binding(get: { model.level }, set: model.setLevel), floorDuty: model.floorDuty)
             }
         }
+        .padding(Metrics.panelPadding)
+        .frame(width: Metrics.panelWidth)
         .onAppear(perform: model.adoptSystemLevel)
     }
 
@@ -58,7 +37,15 @@ struct LevelControls<Accessory: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            accessory
+            RoundButton(title: "Settings", symbol: "gearshape.fill") {
+                dismiss()
+                openSettings()
+                // Menu bar apps are never frontmost by themselves.
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            .keyboardShortcut(",")
+            RoundButton(title: "Quit Ember", symbol: "power") { NSApp.terminate(nil) }
+                .keyboardShortcut("q")
         }
     }
 
