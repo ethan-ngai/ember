@@ -8,9 +8,7 @@ struct EmberApp: App {
         MenuBarExtra {
             MenuPanel(model: delegate.model)
         } label: {
-            let isDimming = delegate.model.heldDuty != nil
-            Image(nsImage: delegate.model.settings.menuBarIcon.menuBarImage(isDimming: isDimming))
-                .accessibilityLabel(isDimming ? "Ember, dimming" : "Ember")
+            MenuBarLabel(model: delegate.model)
         }
         .menuBarExtraStyle(.window)
 
@@ -30,6 +28,21 @@ struct EmberApp: App {
                 Link("Ember Help", destination: URL(string: "https://github.com/ethan-ngai/ember#readme")!)
             }
         }
+    }
+}
+
+private struct MenuBarLabel: View {
+    let model: AppModel
+    @Environment(\.openSettings) private var openSettings
+    @State private var menu: StatusItemMenu?
+
+    var body: some View {
+        let isDimming = model.heldDuty != nil
+        Image(nsImage: model.settings.menuBarIcon.menuBarImage(isDimming: isDimming))
+            .accessibilityLabel(isDimming ? "Ember, dimming" : "Ember")
+            .onAppear {
+                if menu == nil { menu = StatusItemMenu(model: model) { openSettings() } }
+            }
     }
 }
 
