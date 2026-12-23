@@ -6,7 +6,7 @@
 
 <p align="center"><a href="https://github.com/ethan-ngai/ember/releases/latest/download/Ember.dmg"><strong>Download</strong></a> · <a href="https://github.com/ethan-ngai/ember/releases">Releases</a> · <a href="CONTRIBUTING.md">Contributing</a> · <a href="https://github.com/ethan-ngai/ember/issues/new?template=bug_report.yml">Report a bug</a></p>
 
-<p align="center"><img src=".github/readme/hero.webp" width="100%" alt="Ember’s menu bar panel set to low brightness above a dimly lit MacBook keyboard in the dark" /></p>
+<p align="center"><img src=".github/readme/hero.webp" width="100%" alt="Ember’s menu bar panel set to low brightness above a dimly lit MacBook keyboard" /></p>
 
 In a dark room, even the lowest keyboard brightness can feel too bright. Ember is a free, open-source menu bar app that lets you leave just enough light to see the keys.
 
