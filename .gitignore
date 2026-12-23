@@ -19,3 +19,12 @@ xcuserdata/
 
 # Sensitive information (if you use .xcconfig files for API keys)
 *.xcconfig
+
+# Marketing site
+node_modules/
+dist/
+.astro/
+.taste-skill/
+
+# Personal Claude Code settings
+.claude/settings.local.json

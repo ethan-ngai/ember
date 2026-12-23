@@ -4,7 +4,9 @@
       "Bash(xcodebuild -scheme ember -destination 'platform=macOS' build)",
       "Bash(xcodebuild -scheme ember -destination 'platform=macOS' test)",
       "Bash(xcodebuild -scheme ember -destination 'platform=macOS' -only-testing:emberTests test)",
-      "Bash(xcodebuild -scheme ember -destination 'platform=macOS' clean)"
+      "Bash(xcodebuild -scheme ember -destination 'platform=macOS' clean)",
+      "Bash(xcodebuild -list)",
+      "Bash(xcodebuild test *)"
     ]
   }
 }
