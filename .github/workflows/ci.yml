@@ -17,6 +17,8 @@ jobs:
     name: Mac app
     runs-on: xcode-27
     timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app
     defaults:
       run:
         working-directory: apps/macos
@@ -25,10 +27,9 @@ jobs:
         with:
           persist-credentials: false
       # Simulated hardware only: runners have no backlit keyboard. Ad hoc signed, as they have no certificate either.
-      - name: Test
-        run: >
-          xcodebuild test -project ember.xcodeproj -scheme ember -destination 'platform=macOS'
-          -only-testing:emberTests CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+      # The whole release except for what takes secrets, so that a broken build shows up before a version is tagged.
+      - name: Test and package
+        run: scripts/release.sh --dry-run
 
   marketing:
     name: Landing page

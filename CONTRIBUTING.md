@@ -69,15 +69,28 @@ The app icon on the page is exported from `ember.icon`. After changing it in Ico
 
 ## Releasing
 
-For maintainers. It takes a paid Apple Developer Program membership, a "Developer ID Application" certificate (Xcode > Settings > Accounts > Manage Certificates) and, once, `xcrun notarytool store-credentials ember`.
+For maintainers. GitHub builds the releases, in [release.yml](.github/workflows/release.yml).
 
-1. Raise `MARKETING_VERSION` of the `ember` target, commit and push. The build number follows the number of commits.
-2. Run `scripts/release.sh` and try the app in `build/release/Ember.dmg`.
-3. Run `scripts/release.sh --publish`. It builds again, creates the GitHub release with the update feed and updates the cask in `ethan-ngai/homebrew-tap` from `scripts/ember.rb`.
+1. Raise `MARKETING_VERSION` of the `ember` target, add a section for it to `CHANGELOG.md`, commit and push. Its text is what users see before they update, so write it for them. The build number follows the number of commits.
+2. Tag that commit: `git tag v1.1 && git push origin v1.1`.
+3. Approve the `release` environment on the run in GitHub Actions. It tests, builds, signs and notarizes Ember and attaches it to a draft release.
+4. Download `Ember.dmg` from the draft and try it on a real keyboard.
+5. Approve the `publish` environment. This makes the release public, offers it to installed copies and updates the cask in `ethan-ngai/homebrew-tap` from `scripts/ember.rb`.
+
+To drop a draft instead, reject step 5, then delete the draft and the tag.
 
 Installed copies update themselves with [Sparkle](https://sparkle-project.org), from the `appcast.xml` of the latest GitHub release. They only accept updates signed with the private key "ember" in the maintainer's login keychain. Keep a backup of it, outside the repository: `build/packages/artifacts/sparkle/Sparkle/bin/generate_keys --account ember -x <file>`. Builds from Xcode do not update.
 
-`scripts/release.sh --dry-run` tests the build without a certificate. Keep the archives in Xcode's Organizer: only their symbols make crash reports readable.
+`scripts/release.sh --dry-run` tests everything that takes no secrets, as CI does on every push. If GitHub Actions is down, `scripts/release.sh --draft` and `scripts/publish.sh 1.1` do the same from a Mac that has the certificate, the update key and notarization credentials (`xcrun notarytool store-credentials ember`).
+
+The secrets, for replacing one:
+
+| Environment | Secret | Content |
+| --- | --- | --- |
+| `release` | `CERTIFICATE_P12`, `CERTIFICATE_PASSWORD` | The "Developer ID Application" certificate with its key, exported from Keychain Access, in base64 |
+| `release` | `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` | For notarization, with an app-specific password from account.apple.com |
+| `release` | `SPARKLE_KEY` | The exported update key |
+| `publish` | `TAP_DEPLOY_KEY` | The private half of a deploy key with write access to `ethan-ngai/homebrew-tap` |
 
 ## Pull Requests
 

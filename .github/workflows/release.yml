@@ -1,0 +1,86 @@
+name: Release
+
+# See "Releasing" in CONTRIBUTING.md.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    name: Build a draft
+    runs-on: xcode-27
+    timeout-minutes: 60
+    # Holds the signing secrets, and gives them out only for version tags and after approval.
+    environment: release
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The build number is the number of commits.
+          fetch-depth: 0
+      - name: Set up signing
+        env:
+          CERTIFICATE_P12: ${{ secrets.CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          SPARKLE_KEY: ${{ secrets.SPARKLE_KEY }}
+        run: |
+          keychain=$RUNNER_TEMP/release.keychain-db
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
+
+          base64 --decode <<< "$CERTIFICATE_P12" > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          xcrun notarytool store-credentials ember \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+
+          xcodebuild -resolvePackageDependencies -quiet -project apps/macos/ember.xcodeproj -scheme ember \
+            -clonedSourcePackagesDirPath apps/macos/build/packages
+          printf '%s' "$SPARKLE_KEY" > "$RUNNER_TEMP/sparkle-key"
+          apps/macos/build/packages/artifacts/sparkle/Sparkle/bin/generate_keys --account ember -f "$RUNNER_TEMP/sparkle-key"
+          rm "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/sparkle-key"
+      - name: Build, sign, notarize and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: apps/macos/scripts/release.sh --draft
+
+  publish:
+    name: Publish it
+    needs: draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Waits for approval. Try the draft on a real keyboard first: runners have none.
+    environment: publish
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ethan-ngai/homebrew-tap
+          # A deploy key that can write to that repository only.
+          ssh-key: ${{ secrets.TAP_DEPLOY_KEY }}
+          path: tap
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAP_DIR: ${{ github.workspace }}/tap
+        run: |
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          apps/macos/scripts/publish.sh "${GITHUB_REF_NAME#v}"
