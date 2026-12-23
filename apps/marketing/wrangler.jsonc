@@ -1,0 +1,10 @@
+{
+  // Has to be the name of the Worker in the Cloudflare dashboard.
+  "name": "ember",
+  "compatibility_date": "2026-12-22",
+  // Only files, no code: Cloudflare serves the built page as it is.
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  }
+}

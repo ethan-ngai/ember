@@ -54,7 +54,7 @@ bun run dev
 
 Run `bun run build` before opening a pull request; it also checks types. All text is in `src/copy.ts`. `src/lib/level.ts` mirrors `KeyboardLevel.swift` and `DutyScale`, so change them together.
 
-The page is published at `https://ember.ethanngai.com`, which is set in `astro.config.mjs`. Set `SITE_URL` when building it for another address.
+Cloudflare Workers publishes `main` at `https://ember.ethanngai.com`, as set up in `wrangler.jsonc`. The address itself is in `astro.config.mjs`. Set `SITE_URL` when building it for another address.
 
 After changing the hero or app icon, run `bun run preview-image` with Chrome installed. It captures the hero for the link preview (`src/assets/preview.jpg`) and README (`.github/readme/hero.webp`) and exports the app icon to `.github/readme/icon.png`.
 
