@@ -1,0 +1,151 @@
+---
+import Power from '@lucide/astro/icons/power';
+import Settings from '@lucide/astro/icons/settings';
+import { copy } from '../copy';
+import Flame from './Flame.astro';
+import LevelSlider from './LevelSlider.astro';
+
+/** The popover from `MenuPanel.swift`, in charge of the page's shared level. */
+---
+
+<div class="panel" data-panel>
+  <div class="header">
+    <button class="flame" type="button" aria-pressed="false" aria-label={copy.panel.toggle} data-toggle><Flame /></button>
+    <div class="names">
+      <strong>Ember</strong>
+      <span data-status>Bright</span>
+    </div>
+    <span class="round" aria-hidden="true"><Settings /></span>
+    <span class="round" aria-hidden="true"><Power /></span>
+  </div>
+  <LevelSlider label={copy.panel.slider} position={1} />
+</div>
+
+<style>
+  .panel {
+    display: grid;
+    gap: 0.95em;
+    inline-size: 21em;
+    max-inline-size: 100%;
+    padding: 1.1em;
+    border-radius: 1.25em;
+    background: var(--grain), rgb(30 31 33 / 0.78);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.08),
+      inset 0 1px 0 rgb(255 255 255 / 0.1),
+      0 0 0 1px rgb(0 0 0 / 0.7),
+      0 1.4em 3.5em rgb(0 0 0 / 0.55);
+    font-family: var(--system-font);
+    line-height: 1.25;
+  }
+
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 0.6em;
+  }
+
+  .names {
+    display: grid;
+    flex: 1;
+  }
+
+  .names span {
+    color: rgb(255 255 255 / 0.7);
+    font-size: 0.93em;
+  }
+
+  .flame,
+  .round {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    border: 0;
+    border-radius: 50%;
+    background: rgb(255 255 255 / 0.09);
+    color: rgb(255 255 255 / 0.7);
+  }
+
+  .flame {
+    inline-size: 2.62em;
+    padding: 0;
+    font-size: 1em;
+    cursor: pointer;
+    transition: background-color 0.25s;
+  }
+
+  .flame:hover {
+    background: rgb(255 255 255 / 0.16);
+  }
+
+  .flame[aria-pressed='true'] {
+    background: var(--ember);
+    color: #fff;
+  }
+
+  .flame :global(svg) {
+    block-size: 1.45em;
+  }
+
+  .round {
+    inline-size: 2em;
+  }
+
+  .round :global(svg) {
+    inline-size: 1em;
+    block-size: 1em;
+  }
+</style>
+
+<script>
+  import { NATIVE_START, STANDARD_DIM, isDim, levelName } from '../lib/level';
+  import { getLevel, onLevel, setLevel } from '../lib/shared-level';
+  import { sweep } from '../lib/sweep';
+
+  const panel = document.querySelector<HTMLElement>('[data-panel]')!;
+  const toggle = panel.querySelector<HTMLButtonElement>('[data-toggle]')!;
+  const status = panel.querySelector<HTMLElement>('[data-status]')!;
+  const keyboard = document.querySelector<HTMLElement>('[data-keyboard="hero"]')!;
+  const slider = panel.querySelector('level-slider')!;
+  let lastDim = STANDARD_DIM;
+  let stop = () => {};
+
+  await customElements.whenDefined('level-slider');
+
+  /** Changes the level with a burning edge that spreads over the keyboard from the flame. */
+  function burnTo(target: number, milliseconds: number) {
+    stop();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) setLevel(target);
+    else stop = sweep(keyboard, toggle, target, milliseconds);
+  }
+
+  onLevel((position) => {
+    slider.position = position;
+    const name = levelName(position);
+    if (status.textContent !== name) status.textContent = name;
+    toggle.setAttribute('aria-pressed', String(isDim(position)));
+  });
+  slider.addEventListener('level', (event) => {
+    stop();
+    const position = (event as CustomEvent<number>).detail;
+    if (isDim(position)) lastDim = position;
+    setLevel(position);
+  });
+  toggle.addEventListener('click', () => {
+    const wasDim = isDim(getLevel());
+    if (wasDim) lastDim = getLevel();
+    burnTo(wasDim ? NATIVE_START : lastDim, 1300);
+  });
+
+  // The page opens at full light and goes below what macOS allows: the whole product in one move.
+  // Once its pictures are there, or it would burn over nothing.
+  const pictures = [...keyboard.querySelectorAll('img')].map((image) => image.decode());
+  let isTouched = false;
+  const touch = () => { isTouched = true; };
+  slider.addEventListener('level', touch, { once: true });
+  toggle.addEventListener('click', touch, { once: true });
+  const wait = (milliseconds: number) => new Promise((done) => setTimeout(done, milliseconds));
+  Promise.race([Promise.allSettled([wait(900), ...pictures]), wait(5000)]).then(() => {
+    if (!isTouched) burnTo(STANDARD_DIM, 2400);
+  });
+</script>

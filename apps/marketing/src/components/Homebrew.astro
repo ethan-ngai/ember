@@ -1,0 +1,111 @@
+---
+import Check from '@lucide/astro/icons/check';
+import Copy from '@lucide/astro/icons/copy';
+import { copy } from '../copy';
+
+const { install } = copy;
+/** The command that installs the app, with a button that copies it. */
+---
+
+<div class="command" data-homebrew>
+  <code tabindex="0" data-command>{install.command.split(' ').map((word, i) => <>{i > 0 && ' '}<span>{word}</span></>)}</code>
+  <button type="button" aria-label={install.copy} data-copy><Copy size={17} /><Check size={17} /></button>
+  <span class="status" role="status" data-copy-status></span>
+</div>
+
+<style>
+  .command {
+    position: relative;
+    display: flex;
+    align-items: center;
+    max-inline-size: 100%;
+    padding: 0.3rem 0.3rem 0.3rem 1.15rem;
+    border-radius: 0.8rem;
+    background: var(--grain), var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+
+  code {
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-block: 0.5rem;
+    color: var(--text);
+    font: 0.875rem/1.6 ui-monospace, 'SF Mono', Menlo, monospace;
+    white-space: nowrap;
+  }
+
+  .command button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 2.75rem;
+    aspect-ratio: 1;
+    margin-inline-start: 0.4rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0.55rem;
+    background: none;
+    color: var(--quiet);
+    cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
+  }
+
+  .command button:hover {
+    background: rgb(255 255 255 / 0.07);
+    color: var(--text);
+  }
+
+  .command :global(svg) {
+    grid-area: 1 / 1;
+    transition: opacity 0.2s, scale 0.3s cubic-bezier(0.3, 1.5, 0.5, 1);
+  }
+
+  .command button:not([data-copied]) :global(.lucide-check),
+  .command button[data-copied] :global(.lucide-copy) {
+    opacity: 0;
+    scale: 0.5;
+  }
+
+  .command button[data-copied] { color: var(--ember); }
+
+  .status {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  @media (max-width: 30rem) {
+    code { text-align: start; white-space: normal; }
+    code span { white-space: nowrap; }
+  }
+</style>
+
+<script>
+  import { copy } from '../copy';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-homebrew]')) {
+    const button = root.querySelector<HTMLElement>('[data-copy]')!;
+    const command = root.querySelector<HTMLElement>('[data-command]')!;
+    const status = root.querySelector<HTMLElement>('[data-copy-status]')!;
+    let timer = 0;
+
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(command.textContent!);
+      } catch {
+        // Not allowed to copy: select it, so that the visitor can.
+        getSelection()!.selectAllChildren(command);
+        return;
+      }
+      button.setAttribute('data-copied', '');
+      status.textContent = copy.install.copied;
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        button.removeAttribute('data-copied');
+        status.textContent = '';
+      }, 2000);
+    });
+  }
+</script>

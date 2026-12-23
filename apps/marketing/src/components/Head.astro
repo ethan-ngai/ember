@@ -1,0 +1,58 @@
+---
+import figtree from '@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2?url';
+import { getImage } from 'astro:assets';
+import icon from '../assets/icon.png';
+import preview from '../assets/preview.jpg';
+import { copy } from '../copy';
+import '../styles/global.css';
+
+/** What browsers, search engines and link previews read about a page. */
+interface Props {
+  title: string;
+  description?: string;
+  /** Keeps the page out of search results. */
+  isHidden?: boolean;
+}
+
+const { title, description, isHidden } = Astro.props;
+const { site } = Astro;
+/** Both have to be absolute, so they are left out while `SITE_URL` is not set; see `astro.config.mjs`. */
+const address = site && new URL(Astro.url.pathname, site).href;
+const image = site && new URL(preview.src, site).href;
+const touchIcon = await getImage({ src: icon, width: 180, format: 'png' });
+---
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{title}</title>
+  {description && <meta name="description" content={description} />}
+  <meta name="robots" content={isHidden ? 'noindex' : 'max-image-preview:large'} />
+  {!isHidden && (
+    <>
+      {address && <link rel="canonical" href={address} />}
+      {address && <meta property="og:url" content={address} />}
+      <meta property="og:type" content="website" />
+      <meta property="og:site_name" content="Ember" />
+      <meta property="og:locale" content="en_US" />
+      <meta property="og:title" content={title} />
+      {description && <meta property="og:description" content={description} />}
+      {image && (
+        <>
+          <meta property="og:image" content={image} />
+          <meta property="og:image:type" content="image/jpeg" />
+          <meta property="og:image:width" content={String(preview.width)} />
+          <meta property="og:image:height" content={String(preview.height)} />
+          <meta property="og:image:alt" content={copy.meta.preview} />
+        </>
+      )}
+      <meta name="twitter:card" content="summary_large_image" />
+    </>
+  )}
+  <meta name="theme-color" content="#070809" />
+  <link rel="icon" sizes="48x48" href="/favicon.ico" />
+  <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg" />
+  <link rel="apple-touch-icon" href={touchIcon.src} />
+  <link rel="preload" href={figtree} as="font" type="font/woff2" crossorigin />
+  <slot />
+</head>

@@ -1,0 +1,15 @@
+---
+import { Image } from 'astro:assets';
+import icon from '../assets/icon.png';
+
+/** The Mac app's icon in its dark appearance, exported from `ember.icon` in the style of macOS 27; see `CONTRIBUTING.md`. Decorative. */
+interface Props {
+  /** The width it is shown at, in pixels. CSS sets the actual size. */
+  width: number;
+  /** For the ones far down the page. */
+  isLazy?: boolean;
+}
+---
+
+<!-- One large, barely compressed file: it stays sharp zoomed in, and its dark gradient does not band. -->
+<Image src={icon} width={Astro.props.width * 6} quality={95} loading={Astro.props.isLazy ? 'lazy' : 'eager'} alt="" />

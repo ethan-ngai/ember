@@ -1,0 +1,252 @@
+---
+import places from '../assets/render/places.json';
+import AccessibilityIcon from '../components/AccessibilityIcon.astro';
+import Render from '../components/Render.astro';
+import { copy } from '../copy';
+
+const { shortcuts } = copy;
+const [before, after] = shortcuts.note.split(/(?=Accessibility)/);
+/** Cuts a button that covers the picture down to one key in it. */
+const shape = (corners: number[][]) => `clip-path: polygon(${corners.map((point) => point.map((share) => `${share * 100}%`).join(' ')).join(', ')})`;
+---
+
+<section class="section" id="shortcuts">
+  <div class="view ground" data-shortcuts>
+    <Render view="keys" light="shared" sizes="(max-width: 50rem) 190vw, 90vw" />
+    <button type="button" class="target" style={shape(places.keys.F1.shape)} aria-label={shortcuts.dimmer} data-key="F1"></button>
+    <button type="button" class="target" style={shape(places.keys.F2.shape)} aria-label={shortcuts.brighter} data-key="F2"></button>
+    <i class="vignette ends"></i>
+    <i class="vignette side"></i>
+  </div>
+  <div class="words">
+    <h2>{shortcuts.title}</h2>
+    <p class="lede">{shortcuts.text}</p>
+    <p class="note">{before}<span class="setting"><AccessibilityIcon />Accessibility</span>{after!.slice('Accessibility'.length)}</p>
+  </div>
+</section>
+
+<style>
+  .section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    padding-block-start: calc(var(--section) * 0.6);
+  }
+
+  .section > * { grid-area: 1 / 1; }
+
+  /* Runs off the left of the window and into the dark behind the words. */
+  .view {
+    inline-size: 90vw;
+    margin-inline-start: calc(50% - 50vw);
+  }
+
+  .ends { mask: linear-gradient(#000, transparent 16% 72%, #000); }
+
+  .side {
+    inset-inline-start: 40%;
+    mask: linear-gradient(90deg, transparent, rgb(0 0 0 / 0.45) 16.7%, rgb(0 0 0 / 0.88) 31.7%, #000 43.3%);
+  }
+
+  .words {
+    /* Over the end of the picture. */
+    position: relative;
+    display: grid;
+    gap: 1.4rem;
+    inline-size: 40%;
+    justify-self: end;
+  }
+
+  h2 { font-size: clamp(2.35rem, 4vw, 3.5rem); }
+
+  .setting { white-space: nowrap; }
+
+  .target {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    /* A long press holds the key down. */
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  /* An outline would be cut off with the rest. */
+  .target:focus-visible { background: rgb(255 107 41 / 0.22); outline: 0; }
+
+  @media (max-width: 50rem) {
+    .section { padding-block-start: var(--section); }
+    .section > * { grid-area: auto; }
+    .words { inline-size: 100%; order: -1; }
+
+    .view {
+      inline-size: 190vw;
+      margin-inline-start: calc(-1 * var(--margin) - 18vw);
+    }
+
+    .side { display: none; }
+  }
+</style>
+
+<script>
+  import places from '../assets/render/places.json';
+  import { stepped } from '../lib/level';
+  import { keepLive, whileVisible } from '../lib/live';
+  import { getLevel, setLevel } from '../lib/shared-level';
+
+  const DOWN = 60, UP = 120;
+  /** Like a held key on a Mac: a pause, then one step after another. */
+  const FIRST_REPEAT = 450, REPEAT = 110;
+  const view = document.querySelector<HTMLElement>('[data-shortcuts]')!;
+  const picture = view.querySelector<HTMLElement>('[data-keyboard]')!;
+  const isStill = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /** Draws a step of a key on its way down in all layers, or none for 0. */
+  type Draw = (step: number) => void;
+  /** The steps as bitmaps, from when a press is likely until the view is gone: they take a lot of memory. */
+  let steps: Map<string, Promise<{ draw: Draw; close: () => void }>> | undefined;
+  /** Those that are ready. */
+  const draw = new Map<string, Draw>();
+  const shown = new Map<string, number>();
+
+  /** As images, the browser may drop them between two presses, and the next press would wait for them. */
+  async function loadKey(key: string) {
+    const layers = await Promise.all([...view.querySelectorAll<HTMLElement>(`[data-press="${key}"]`)].map(async (press) => {
+      const image = press.querySelector('img')!;
+      await image.decode();
+      const strip = await createImageBitmap(await (await fetch(image.currentSrc)).blob());
+      const canvas = press.querySelector('canvas')!;
+      canvas.width = strip.width;
+      canvas.height = strip.height / places.steps;
+      return { strip, canvas, context: canvas.getContext('2d')! };
+    }));
+    return {
+      draw(step: number) {
+        for (const { strip, canvas, context } of layers) {
+          const { width, height } = canvas;
+          if (step) context.drawImage(strip, 0, (step - 1) * height, width, height, 0, 0, width, height);
+          else context.clearRect(0, 0, width, height);
+        }
+      },
+      close() {
+        for (const { strip, canvas } of layers) {
+          strip.close();
+          canvas.width = canvas.height = 0;
+        }
+      },
+    };
+  }
+
+  function load() {
+    keepLive(picture);
+    if (steps) return;
+    const own = steps = new Map(Object.keys(places.keys).map((key) => [key, loadKey(key)]));
+    for (const [key, loading] of own) {
+      loading.then(({ draw: drawStep }) => {
+        if (steps !== own) return;
+        // The first drawing is the slow one.
+        drawStep(1);
+        drawStep(shown.get(key) ?? 0);
+        draw.set(key, drawStep);
+      // Without the pictures, the keys still work.
+      }, () => {});
+    }
+  }
+
+  function unload() {
+    for (const loading of steps?.values() ?? []) loading.then(({ close }) => close(), () => {});
+    steps = undefined;
+    draw.clear();
+  }
+
+  for (const button of view.querySelectorAll<HTMLElement>('[data-key]')) {
+    const key = button.dataset.key!;
+    let depth = 0;
+    let isHeld = false;
+    /** Whether the level changes at the bottom of this press. A finger may turn out to be scrolling. */
+    let acts = false;
+    let last = 0;
+    let request = 0;
+    let timer = 0;
+
+    const act = () => setLevel(stepped(getLevel(), key === 'F2'));
+
+    /** Rounded towards where the key is going, so that it moves at once. */
+    function show() {
+      const step = (isHeld || acts ? Math.ceil : Math.floor)(depth * places.steps);
+      if (step === (shown.get(key) ?? 0)) return;
+      shown.set(key, step);
+      keepLive(picture);
+      draw.get(key)?.(step);
+    }
+
+    function repeat() {
+      act();
+      timer = window.setTimeout(repeat, REPEAT);
+    }
+
+    /** Goes all the way down even if it is let go of sooner, then back up. */
+    function move(now: number) {
+      const passed = isStill ? Infinity : now - last;
+      last = now;
+      const isGoingDown = isHeld || acts;
+      depth = isGoingDown ? Math.min(depth + passed / DOWN, 1) : Math.max(depth - passed / UP, 0);
+      show();
+      if (depth === 1 && acts) {
+        acts = false;
+        act();
+        if (isHeld) timer = window.setTimeout(repeat, FIRST_REPEAT);
+      }
+      request = (isHeld && depth === 1) || depth === 0 ? 0 : requestAnimationFrame(move);
+    }
+
+    function start() {
+      // Not only with the next frame.
+      depth = Math.min(Math.max(depth, 0.01), 0.99);
+      show();
+      if (request) return;
+      last = performance.now();
+      request = requestAnimationFrame(move);
+    }
+
+    function press(doesAct: boolean) {
+      if (isHeld) return;
+      isHeld = true;
+      acts = doesAct;
+      start();
+    }
+
+    function release() {
+      isHeld = false;
+      clearTimeout(timer);
+      if (depth > 0 || acts) start();
+    }
+
+    button.addEventListener('pointerdown', (event) => {
+      if (event.button === 0) press(event.pointerType !== 'touch');
+    });
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave', 'keyup', 'blur']) button.addEventListener(type, release);
+    button.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      // Without the click that would follow.
+      event.preventDefault();
+      if (!event.repeat) press(true);
+    });
+    button.addEventListener('keyup', (event) => event.preventDefault());
+    // Taps, and clicks by assistive technology.
+    button.addEventListener('click', (event) => {
+      const { pointerType } = event as PointerEvent;
+      if (event.detail > 0 && pointerType !== 'touch') return;
+      acts = true;
+      start();
+    });
+  }
+
+  // A pointer gets to a key before it presses one. A finger does not.
+  const hasPointer = matchMedia('(hover: hover)').matches;
+  for (const type of ['pointerenter', 'focusin', 'pointerdown']) view.addEventListener(type, load);
+  whileVisible(view, () => { if (!hasPointer) load(); }, unload);
+</script>

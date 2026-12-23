@@ -1,0 +1,133 @@
+---
+import { DETENTS, STANDARD_DIM, levelName } from '../lib/level';
+
+/**
+ * The app's slider: a native range input under a drawing of `LevelSlider.swift`. Sizes are in em, 13px in
+ * the app. Dispatches `level` with the position; set it through the `position` property.
+ */
+interface Props {
+  label: string;
+  position?: number;
+}
+
+const { label, position = STANDARD_DIM } = Astro.props;
+---
+
+<level-slider style={`--position: ${position}`}>
+  <span class="fill"></span>
+  {DETENTS.map((detent) => <span class="detent" style={`--at: ${detent}`} />)}
+  <span class="thumb"></span>
+  <input type="range" min="0" max="1" step="0.001" value={position} aria-label={label} aria-valuetext={levelName(position)} />
+</level-slider>
+
+<style>
+  level-slider {
+    --height: 1.7em;
+    --inset: calc(var(--height) / 2);
+    --travel: calc(100% - var(--height));
+    --thumb: calc(var(--inset) + var(--position) * var(--travel));
+
+    position: relative;
+    display: block;
+    block-size: var(--height);
+    border-radius: 99em;
+    background: rgb(255 255 255 / 0.16);
+  }
+
+  .fill {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--coal), var(--ember) 50%, var(--flame));
+    clip-path: inset(0 calc(100% - var(--thumb) - var(--inset)) 0 0 round 99em);
+  }
+
+  level-slider[data-off] .fill {
+    opacity: 0;
+  }
+
+  .detent,
+  .thumb {
+    position: absolute;
+    inset-block-start: 50%;
+    border-radius: 50%;
+    translate: -50% -50%;
+  }
+
+  .detent {
+    inset-inline-start: calc(var(--inset) + var(--at) * var(--travel));
+    inline-size: 0.3em;
+    aspect-ratio: 1;
+    background: rgb(255 255 255 / 0.36);
+  }
+
+  .thumb {
+    inset-inline-start: var(--thumb);
+    inline-size: 1.38em;
+    aspect-ratio: 1;
+    background: #fff;
+    box-shadow: 0 0.04em 0.2em rgb(0 0 0 / 0.4);
+  }
+
+  input {
+    position: absolute;
+    /* Taller than it looks, for touch. */
+    inset: -0.8em 0;
+    inline-size: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+    touch-action: pan-y;
+  }
+
+  level-slider:has(:focus-visible) {
+    outline: 2px solid var(--ember);
+    outline-offset: 3px;
+  }
+</style>
+
+<script>
+  import { DETENTS, levelName, normalize, stepped } from '../lib/level';
+
+  class LevelSlider extends HTMLElement {
+    #input = this.querySelector('input')!;
+
+    connectedCallback() {
+      this.#input.addEventListener('input', () => {
+        const position = Number(this.#input.value);
+        const reach = 6 / this.clientWidth;
+        this.#choose(DETENTS.find((detent) => Math.abs(detent - position) <= reach) ?? normalize(position));
+      });
+      this.#input.addEventListener('keydown', (event) => {
+        const up = ['ArrowRight', 'ArrowUp'].includes(event.key);
+        if (!up && !['ArrowLeft', 'ArrowDown'].includes(event.key)) return;
+        event.preventDefault();
+        this.#choose(stepped(this.position, up));
+      });
+    }
+
+    get position() {
+      return Number(this.style.getPropertyValue('--position'));
+    }
+
+    set position(position: number) {
+      this.style.setProperty('--position', String(position));
+      this.toggleAttribute('data-off', position === 0);
+      this.#input.value = String(position);
+      this.#input.setAttribute('aria-valuetext', levelName(position));
+    }
+
+    #choose(position: number) {
+      this.position = position;
+      this.dispatchEvent(new CustomEvent('level', { detail: position, bubbles: true }));
+    }
+  }
+
+  customElements.define('level-slider', LevelSlider);
+
+  declare global {
+    interface HTMLElementTagNameMap {
+      'level-slider': LevelSlider;
+    }
+  }
+</script>

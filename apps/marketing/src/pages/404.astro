@@ -1,0 +1,32 @@
+---
+import Head from '../components/Head.astro';
+import { copy } from '../copy';
+
+/** Hosts answer unknown addresses with it and the status 404, instead of showing the home page under each. */
+const { missing } = copy;
+---
+
+<!doctype html>
+<html lang="en">
+  <Head title={missing.title} isHidden />
+  <body>
+    <main>
+      <h1>{missing.heading}</h1>
+      <a class="button" href="/">{missing.action}</a>
+    </main>
+  </body>
+</html>
+
+<style>
+  main {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 1.75rem;
+    min-block-size: 100svh;
+    padding: var(--margin);
+    text-align: center;
+  }
+
+  h1 { font-size: clamp(2.35rem, 5.2vw, 4.5rem); }
+</style>

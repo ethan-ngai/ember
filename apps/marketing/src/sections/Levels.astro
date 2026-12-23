@@ -1,0 +1,230 @@
+---
+import { copy } from '../copy';
+import { FLOOR_DUTY } from '../lib/level';
+
+const picks = [
+  { name: copy.levels.picks.faint, duty: 1 },
+  { name: copy.levels.picks.dim, duty: 7 },
+  { name: copy.levels.picks.soft, duty: 20 },
+  { name: copy.levels.picks.minimum, duty: FLOOR_DUTY },
+];
+const bars = Array.from({ length: FLOOR_DUTY }, (_, i) => i + 1);
+---
+
+<section class="section" id="levels">
+  <div class="head">
+    <h2>{copy.levels.title}</h2>
+    <p class="lede">{copy.levels.text}</p>
+  </div>
+
+  <div class="chart" data-chart>
+    <div class="readout" aria-live="off">
+      <strong data-step></strong>
+      <span data-share></span>
+    </div>
+    <div class="bars">
+      {bars.map((duty) => <i style={`--duty: ${duty}`} data-duty={duty} />)}
+      <input type="range" min="1" max={FLOOR_DUTY} value="7" aria-label={copy.levels.chart} />
+    </div>
+    <div class="picks">
+      {picks.map(({ name, duty }) => (
+        <button type="button" style={`--duty: ${duty}`} data-pick={duty} aria-pressed="false">{name}</button>
+      ))}
+    </div>
+  </div>
+
+  <div class="whole" aria-hidden="true">
+    <div class="scale"><i></i></div>
+    <span class="range">{copy.levels.range}</span>
+    <span>{copy.levels.whole}</span>
+  </div>
+</section>
+
+<style>
+  .head {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 1.5rem 4rem;
+    align-items: end;
+  }
+
+  .chart {
+    position: relative;
+    display: grid;
+    margin-block-start: clamp(2.5rem, 5vw, 4.5rem);
+    padding: clamp(1.25rem, 3vw, 2.5rem);
+    padding-block-end: 1.25rem;
+    border-radius: 1.25rem;
+    background: linear-gradient(rgb(255 255 255 / 0.028), rgb(255 255 255 / 0.008));
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06), inset 0 1px 0 rgb(255 255 255 / 0.07);
+  }
+
+  .readout {
+    display: grid;
+    gap: 0.25rem;
+    min-block-size: 5.5rem;
+    margin-block-end: -5.5rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .readout strong {
+    font-size: clamp(2.5rem, 4.6vw, 4rem);
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: -0.045em;
+  }
+
+  .readout span {
+    color: var(--quiet);
+  }
+
+  .bars {
+    position: relative;
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    block-size: clamp(14rem, 25vw, 20rem);
+  }
+
+  .bars i {
+    position: relative;
+    inline-size: 2px;
+    block-size: calc(var(--duty) / 54 * 100%);
+    border-radius: 1px;
+    background: rgb(255 255 255 / 0.12);
+    transition: background-color 0.2s;
+  }
+
+  .bars i[data-on] {
+    background: color-mix(in oklab, var(--coal), var(--ember) calc(30% + var(--duty) / 53 * 70%));
+  }
+
+  .bars i:nth-child(54)[data-on] { background: var(--text); }
+
+  /* The chosen step, taller than its light so that even the lowest is easy to find. */
+  .bars i[data-chosen]::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block: -1.6rem 0;
+    border-radius: 1px;
+    background: var(--text);
+  }
+
+  .bars:has(:focus-visible) {
+    outline: 2px solid var(--ember);
+    outline-offset: 6px;
+  }
+
+  .bars input {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: ew-resize;
+    touch-action: pan-y;
+  }
+
+  .picks {
+    position: relative;
+    block-size: 2.75rem;
+    margin-block-start: 0.6rem;
+  }
+
+  .picks button {
+    position: absolute;
+    inset-inline-start: calc((var(--duty) - 1) / 53 * 100%);
+    translate: -50%;
+    min-block-size: 2.75rem;
+    padding: 0 0.7rem;
+    border: 0;
+    border-radius: 0.6rem;
+    background: none;
+    color: var(--quiet);
+    font-size: 0.9375rem;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .picks button:first-child { translate: -0.7rem; }
+  .picks button:last-child { inset-inline: auto 0; translate: 0.7rem; }
+  .picks button:hover { color: var(--text); }
+  .picks button[aria-pressed='true'] { color: var(--text); }
+
+  .whole {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.6rem;
+    margin-block-start: clamp(2rem, 4vw, 3.5rem);
+    color: var(--quiet);
+    font-size: 0.9375rem;
+  }
+
+  .scale {
+    grid-column: 1 / -1;
+    block-size: 3px;
+    border-radius: 2px;
+    background: rgb(255 255 255 / 0.1);
+    overflow: hidden;
+  }
+
+  .scale i {
+    display: block;
+    inline-size: calc(53 / 960 * 100%);
+    block-size: 100%;
+    background: var(--ember);
+  }
+
+  .range { color: var(--ember); }
+
+  @media (max-width: 50rem) {
+    .head { grid-template-columns: 1fr; }
+    .readout { margin-block-end: 1rem; }
+    .picks button { padding: 0 0.5rem; }
+    .picks button:first-child { translate: -0.5rem; }
+    .picks button:nth-child(2) { translate: 0; }
+    .picks button:last-child { translate: 0.5rem; }
+  }
+</style>
+
+<script>
+  import { copy } from '../copy';
+  import { FLOOR_DUTY, NATIVE_START, dutyForPosition, positionForDuty } from '../lib/level';
+  import { followLevel, setLevel } from '../lib/shared-level';
+
+  const chart = document.querySelector<HTMLElement>('[data-chart]')!;
+  const input = chart.querySelector('input')!;
+  const step = chart.querySelector<HTMLElement>('[data-step]')!;
+  const share = chart.querySelector<HTMLElement>('[data-share]')!;
+  const bars = chart.querySelectorAll<HTMLElement>('[data-duty]');
+  const picks = chart.querySelectorAll<HTMLElement>('[data-pick]');
+
+  let shown = '';
+
+  followLevel(chart, (position) => {
+    const duty = dutyForPosition(position);
+    const isAbove = position > NATIVE_START;
+    if (shown === (shown = `${duty}${isAbove}`)) return;
+    const percent = Math.max(Math.round((duty / FLOOR_DUTY) * 100), 1);
+    step.textContent = `${copy.levels.step} ${duty}${isAbove ? '+' : ''}`;
+    share.textContent =
+      duty === 0 ? copy.levels.off
+      : isAbove ? copy.levels.native
+      : duty === FLOOR_DUTY ? copy.levels.minimum
+      : `${percent}% ${copy.levels.share}`;
+    input.value = String(duty);
+    input.setAttribute('aria-valuetext', `${step.textContent}. ${share.textContent}`);
+    for (const bar of bars) {
+      const own = Number(bar.dataset.duty);
+      bar.toggleAttribute('data-on', own <= duty);
+      bar.toggleAttribute('data-chosen', own === duty);
+    }
+    for (const pick of picks) pick.setAttribute('aria-pressed', String(!isAbove && Number(pick.dataset.pick) === duty));
+  });
+  input.addEventListener('input', () => setLevel(positionForDuty(Number(input.value))));
+  for (const pick of picks) {
+    pick.addEventListener('click', () => setLevel(positionForDuty(Number(pick.dataset.pick))));
+  }
+</script>

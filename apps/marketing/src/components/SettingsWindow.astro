@@ -1,0 +1,269 @@
+---
+import BatteryLow from '@lucide/astro/icons/battery-low';
+import Clock from '@lucide/astro/icons/clock';
+import Command from '@lucide/astro/icons/command';
+import Keyboard from '@lucide/astro/icons/keyboard';
+import Monitor from '@lucide/astro/icons/monitor';
+import Settings from '@lucide/astro/icons/settings';
+import LevelSlider from './LevelSlider.astro';
+import PopUp from './PopUp.astro';
+import TimeField from './TimeField.astro';
+
+/** A working copy of the Automation pane in `SettingsView.swift`, with the app's own wording. */
+const conditions = [
+  { id: 'externalKeyboard', name: 'External keyboard', situation: 'with an external keyboard', Icon: Keyboard },
+  { id: 'externalDisplay', name: 'External display', situation: 'with an external display', Icon: Monitor },
+  { id: 'lowPowerMode', name: 'Low Power Mode', situation: 'in Low Power Mode', Icon: BatteryLow },
+];
+const triggers = [
+  { value: 'never', name: 'Never' },
+  { value: 'hours', name: 'At set times' },
+  { value: 'darkMode', name: 'In Dark Mode' },
+];
+const reactions = [
+  { id: 'pause', title: 'Pause dimming', chosen: ['externalDisplay'] },
+  { id: 'turnOff', title: 'Turn keys off', chosen: ['externalKeyboard'] },
+];
+---
+
+<div class="window" data-settings>
+  <div class="sidebar" aria-hidden="true">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <span><Settings />General</span>
+    <span><Command />Shortcuts</span>
+    <span class="selected"><Clock />Automation</span>
+  </div>
+  <div class="pane">
+    <strong class="title">Automation</strong>
+    <div class="group">
+      <div class="row">
+        <div>
+          <span id="trigger-label">Dim automatically</span>
+          <div class="fold" data-when><small>Your earlier brightness comes back afterwards.</small></div>
+        </div>
+        <PopUp id="trigger" labelledby="trigger-label" options={triggers} value="hours" />
+      </div>
+      <div class="fold" data-hours>
+        <div><div class="row">
+          <span>Hours</span>
+          <div class="times"><TimeField label="From" minutes={22 * 60} /><span aria-hidden="true">to</span><TimeField label="To" minutes={7 * 60} /></div>
+        </div></div>
+      </div>
+      <div class="fold" data-when>
+        <div><div class="row">
+          <div><span>Brightness</span><small data-level-name>Dim</small></div>
+          <div class="slider"><LevelSlider label="Brightness while dimmed automatically" /></div>
+        </div></div>
+      </div>
+    </div>
+    <strong class="heading">Exceptions</strong>
+    <div class="group">
+      {reactions.map(({ id, title, chosen }) => (
+        <div class="row" data-reaction={id}>
+          <div class="reaction">
+            <span>{title}</span>
+            <div class="fold" data-reason><small data-sentence /></div>
+          </div>
+          <div class="tiles">
+            {conditions.map(({ id: condition, name, situation, Icon }) => (
+              <button type="button" title={name} aria-label={`${title}: ${name}`} aria-pressed={String(chosen.includes(condition)) as 'true' | 'false'} data-condition={condition} data-situation={situation}><Icon /></button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
+</div>
+
+<style>
+  .window {
+    display: grid;
+    grid-template-columns: 12.5rem 1fr;
+    min-block-size: 33rem;
+    border-radius: 1.4rem;
+    background: var(--grain), #131415;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.08), 0 2.5rem 5rem rgb(0 0 0 / 0.5);
+    font-family: var(--system-font);
+    font-size: 1rem;
+    line-height: 1.35;
+  }
+
+  .sidebar {
+    display: grid;
+    align-content: start;
+    gap: 0.2rem;
+    margin: 0.6rem 0 0.6rem 0.6rem;
+    padding: 0.9rem 0.7rem;
+    border-radius: 1rem;
+    background: rgb(255 255 255 / 0.045);
+  }
+
+  .sidebar span {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: 0.6rem;
+  }
+
+  .sidebar :global(svg) {
+    inline-size: 1.1rem;
+    block-size: 1.1rem;
+    color: rgb(255 255 255 / 0.7);
+  }
+
+  .sidebar .selected { background: rgb(255 255 255 / 0.1); }
+  .sidebar .selected :global(svg) { color: var(--ember); }
+
+  .lights {
+    display: flex;
+    gap: 0.5rem;
+    padding: 0 0.3rem 1rem;
+  }
+
+  .lights i {
+    inline-size: 0.8rem;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: #ff5f57;
+  }
+
+  .lights i:nth-child(2) { background: #febc2e; }
+  .lights i:nth-child(3) { background: #28c840; }
+
+  .pane {
+    padding: 1.35rem 1.5rem 1.75rem;
+  }
+
+  .title {
+    display: block;
+    margin-block-end: 1.4rem;
+    font-size: 1.1rem;
+  }
+
+  .heading {
+    display: block;
+    margin: 1.7rem 0.3rem 0.6rem;
+  }
+
+  .group {
+    border-radius: 0.85rem;
+    background: rgb(255 255 255 / 0.045);
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-block-size: 3.9rem;
+    margin-inline: 1rem;
+    padding-block: 0.6rem;
+  }
+
+  .row + .row,
+  .group > .fold .row { border-block-start: 1px solid rgb(255 255 255 / 0.07); }
+
+  /* Opens and closes to the height of what is in it. */
+  .fold {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows 0.38s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.25s;
+  }
+
+  .fold > * {
+    min-block-size: 0;
+    overflow: clip;
+  }
+
+  .fold[inert] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+
+  small {
+    display: block;
+    color: #aaa8a6;
+    font-size: 0.9rem;
+  }
+
+  .times { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+  .slider { inline-size: min(17rem, 50%); }
+  .tiles { display: flex; flex: none; gap: 0.3rem; }
+
+  /* Always as tall as with two lines below the title, so that the rows and their buttons stay in place. */
+  .reaction {
+    display: grid;
+    flex: 1;
+    align-content: center;
+    min-block-size: 3.8rem;
+  }
+
+  .tiles button {
+    display: grid;
+    place-items: center;
+    inline-size: 2.9rem;
+    block-size: 2.25rem;
+    border: 0;
+    border-radius: 0.55rem;
+    background: rgb(255 255 255 / 0.09);
+    color: rgb(255 255 255 / 0.75);
+    cursor: pointer;
+    transition: background-color 0.25s, color 0.25s;
+  }
+
+  .tiles button:hover { background: rgb(255 255 255 / 0.16); }
+  .tiles button[aria-pressed='true'] { background: var(--ember); color: #180802; }
+  .tiles :global(svg) { inline-size: 1.2rem; block-size: 1.2rem; }
+
+  @media (max-width: 45rem) {
+    .window { grid-template-columns: minmax(0, 1fr); min-block-size: 0; }
+    .sidebar { display: none; }
+    .pane { padding: 1.2rem 0.8rem 0.8rem; }
+    .title { margin-inline-start: 0.3rem; }
+    .row { flex-wrap: wrap; gap: 0.6rem; margin-inline: 0.85rem; }
+    .reaction { flex-basis: 100%; }
+    .slider { inline-size: 100%; margin-block-end: 0.4rem; }
+    .tiles button { block-size: 2.75rem; }
+  }
+</style>
+
+<script>
+  import { levelName } from '../lib/level';
+  import { changeText } from '../lib/motion';
+
+  const root = document.querySelector<HTMLElement>('[data-settings]')!;
+  const tiles = [...root.querySelectorAll<HTMLElement>('[data-condition]')];
+  const isChosen = (tile: HTMLElement) => tile.getAttribute('aria-pressed') === 'true';
+
+  function updateSentences() {
+    for (const row of root.querySelectorAll<HTMLElement>('[data-reaction]')) {
+      const situations = tiles.filter((t) => row.contains(t) && isChosen(t)).map((t) => t.dataset.situation!);
+      const list = new Intl.ListFormat('en', { type: 'disjunction' }).format(situations);
+      // The old sentence stays while its line closes.
+      if (list) changeText(row.querySelector('[data-sentence]')!, list.charAt(0).toUpperCase() + list.slice(1), { fit: 'height' });
+      row.querySelector<HTMLElement>('[data-reason]')!.inert = !list;
+    }
+  }
+
+  root.querySelector('pop-up')!.addEventListener('choose', (event) => {
+    const trigger = (event as CustomEvent<string>).detail;
+    root.querySelector<HTMLElement>('[data-hours]')!.inert = trigger !== 'hours';
+    for (const row of root.querySelectorAll<HTMLElement>('[data-when]')) row.inert = trigger === 'never';
+  });
+  root.querySelector('level-slider')!.addEventListener('level', (event) => {
+    changeText(root.querySelector('[data-level-name]')!, levelName((event as CustomEvent<number>).detail));
+  });
+  for (const tile of tiles) {
+    tile.addEventListener('click', () => {
+      const wasChosen = isChosen(tile);
+      // A condition has one reaction at most, so choosing it here takes it away from the other row.
+      for (const same of tiles) {
+        if (same.dataset.condition === tile.dataset.condition) same.setAttribute('aria-pressed', 'false');
+      }
+      tile.setAttribute('aria-pressed', String(!wasChosen));
+      updateSentences();
+    });
+  }
+  updateSentences();
+</script>

@@ -1,0 +1,239 @@
+---
+import { copy } from '../copy';
+---
+
+<section class="section" id="steady">
+  <div class="head">
+    <h2>{copy.steady.title}</h2>
+    <p class="lede">{copy.steady.text}</p>
+  </div>
+  <figure data-steady>
+    <i class="step" style="--at: 4rem"></i>
+    <i class="step" style="--at: 17rem"></i>
+    <i class="glow"></i>
+    <i class="beam"></i>
+    <i class="dot lit"></i>
+    <span class="edge above">{copy.steady.above}</span>
+    <span class="edge below">{copy.steady.below}</span>
+    <figcaption class="led">{copy.steady.light}</figcaption>
+    <div class="lines" data-lines aria-hidden="true"><div data-wave></div><div class="distance"></div></div>
+    <i class="dot" data-moves></i>
+    <figcaption class="fade" data-moves>{copy.steady.fade}</figcaption>
+  </figure>
+</section>
+
+<style>
+  .head {
+    display: grid;
+    justify-items: center;
+    gap: 1.5rem;
+    text-align: center;
+  }
+
+  h2 {
+    font-size: clamp(2.6rem, 6.6vw, 6rem);
+  }
+
+  /* Heights match the lines drawn in the script. */
+  figure {
+    /* Room for the names to the right of the lines. */
+    --names: 11.5rem;
+    --head: calc(100% - var(--names));
+
+    position: relative;
+    block-size: 30rem;
+    margin: clamp(2rem, 4vw, 3.5rem) 0 0;
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+
+  i, .lines, .distance { position: absolute; }
+
+  /* The two steps that the fade must not reach. */
+  .step {
+    inset: var(--at) 0 auto;
+    block-size: 1px;
+    background: linear-gradient(90deg, rgb(255 255 255 / 0.2) 60%, transparent);
+  }
+
+  /* The light itself, falling onto what is below it. */
+  .glow {
+    inset: 23rem auto 0 0;
+    inline-size: var(--head);
+    background: linear-gradient(rgb(245 248 252 / 0.13), rgb(245 248 252 / 0.04) 40%, transparent);
+    mask: linear-gradient(90deg, transparent, #000 60% 85%, transparent);
+  }
+
+  .beam {
+    inset: calc(23rem - 1.25px) auto auto 0;
+    inline-size: var(--head);
+    block-size: 2.5px;
+    background: linear-gradient(90deg, transparent, rgb(245 248 252 / 0.55) 35%, rgb(245 248 252));
+  }
+
+  .dot {
+    --color: 255 107 41;
+
+    inset: -1.5rem auto auto calc(var(--head) - 1.5rem);
+    inline-size: 3rem;
+    aspect-ratio: 1;
+    background: radial-gradient(circle, rgb(var(--color)) 4.5px, transparent 5.5px), radial-gradient(closest-side, rgb(var(--color) / 0.4), rgb(var(--color) / 0));
+  }
+
+  .lit {
+    --color: 245 248 252;
+
+    inset-block-start: 21.5rem;
+  }
+
+  .lines {
+    inset: 0 auto 0 0;
+    inline-size: var(--head);
+    overflow: clip;
+  }
+
+  /* Hides the start of the line. A mask on the line itself would be drawn again with every frame. */
+  .distance {
+    inset: 7.7rem 0 auto;
+    block-size: 5.6rem;
+    background: var(--grain), var(--ground);
+    mask: linear-gradient(90deg, #000, rgb(0 0 0 / 0.45) 35%, transparent);
+  }
+
+  .lines :global(svg) {
+    position: absolute;
+    inset: 0 auto auto 0;
+    overflow: visible;
+    fill: none;
+    stroke: var(--ember);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  figcaption {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: calc(100% - var(--names) + 1.4rem);
+    font-weight: 560;
+    translate: 0 -50%;
+  }
+
+  .fade { color: var(--ember); }
+  .led { inset-block-start: 23rem; }
+
+  .edge {
+    position: absolute;
+    inset-inline-start: 0;
+    color: var(--quiet);
+    font-size: 0.9375rem;
+  }
+
+  .above { inset-block-start: 2.1rem; }
+  .below { inset-block-start: 17.4rem; }
+
+  @media (max-width: 50rem) {
+    figure { --names: 6.6rem; }
+    figcaption { line-height: 1.2rem; }
+  }
+</style>
+
+<script>
+  import { whileVisible } from '../lib/live';
+
+  const figure = document.querySelector<HTMLElement>('[data-steady]')!;
+  const lines = figure.querySelector<HTMLElement>('[data-lines]')!;
+  const wave = figure.querySelector<HTMLElement>('[data-wave]')!;
+  const movers = figure.querySelectorAll<HTMLElement>('[data-moves]');
+  const isStill = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // In rem, like the labels. The band is one dimmer step tall, and the fade uses 0.4 of it like `DutyHolder`.
+  const TOP = 4, BOTTOM = 17;
+  const MIDDLE = (TOP + BOTTOM) / 2;
+  const SWING = (BOTTOM - TOP) * 0.2;
+  /** Seconds, and from one turn of the fade to the next. */
+  const PERIOD = 2.8, HALF = PERIOD / 2;
+  const SPEED = 4.4;
+  /** Rem that the fade moves up or down for each one it moves along. */
+  const SLOPE = (4 * SWING) / (PERIOD * SPEED);
+  /** How far an abandoned fade is followed. */
+  const GHOST = 6.4;
+
+  /** Seconds since the fade began. */
+  let time = 40.6;
+  let animations: Animation[] = [];
+
+  const svg = (width: number, height: number, content: string) => {
+    const element = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    element.setAttribute('width', String(width));
+    element.setAttribute('height', String(height));
+    element.innerHTML = content;
+    return element;
+  };
+
+  /**
+   * Everything only slides and fades, which the browser does by itself: nothing is drawn after this, however
+   * long it moves.
+   */
+  function start() {
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const head = lines.clientWidth;
+    const turn = HALF * SPEED * rem;
+    const low = (MIDDLE + SWING) * rem, high = (MIDDLE - SWING) * rem;
+    const animate = (element: Element, frames: Keyframe[], seconds: number, at = time) => {
+      const animation = element.animate(frames, { duration: seconds * 1000, iterations: Infinity });
+      animation.currentTime = at * 1000;
+      if (isStill) animation.pause();
+      animations.push(animation);
+    };
+
+    // One turn more on both sides, so that it can slide by a whole period. Whole periods are at the bottom.
+    const count = 2 * Math.ceil(head / turn / 2) + 2;
+    const points = Array.from({ length: count + 3 }, (_, i) => `${i * turn},${i % 2 ? high : low}`).join(' ');
+    const path = svg((count + 2) * turn, low + 2, `<polyline points="${points}" stroke-width="2.5"/>`);
+    path.style.left = `${head - count * turn}px`;
+    wave.append(path);
+    animate(path, [{ transform: 'none' }, { transform: `translateX(${-2 * turn}px)` }], PERIOD);
+    for (const mover of movers) {
+      animate(mover, [low, high, low].map((y) => ({ transform: `translateY(${y}px)` })), PERIOD);
+    }
+
+    // Where each fade was going before it was turned around. Each one starts at the head, and fades until it has left.
+    const width = (GHOST / SLOPE) * rem, height = GHOST * rem;
+    const life = count * HALF;
+    const gone = head / (life * SPEED * rem);
+    for (let i = 0; i < count; i++) {
+      const isDown = i % 2 === 0;
+      const [from, to] = isDown ? [0, height] : [height, 0];
+      const ghost = svg(width, height, `
+        <linearGradient id="ghost-${i}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${from}" y2="${to}">
+          <stop stop-color="#ff6b29" stop-opacity="0.75"/>
+          <stop offset="0.6" stop-color="#ff6b29" stop-opacity="0.45"/>
+          <stop offset="1" stop-color="#ff6b29" stop-opacity="0"/>
+        </linearGradient>
+        <path d="M0 ${from}L${width} ${to}" stroke="url(#ghost-${i})" stroke-width="1.5" stroke-dasharray="1 6"/>`);
+      ghost.style.top = `${isDown ? low : high - height}px`;
+      lines.append(ghost);
+      const fades = Array.from({ length: 13 }, (_, step) => 1 - step / 12).map((share) => ({
+        offset: (1 - share) * gone,
+        opacity: share ** 0.8,
+        transform: `translateX(${share * head}px)`,
+      }));
+      animate(ghost, [...fades, { offset: 1, opacity: 0, transform: 'none' }], life, time - i * HALF);
+    }
+  }
+
+  function stop() {
+    if (!animations.length) return;
+    time = Number(animations[0]!.currentTime) / 1000;
+    for (const animation of animations) animation.cancel();
+    animations = [];
+    lines.querySelectorAll('svg').forEach((element) => element.remove());
+  }
+
+  whileVisible(figure, start, stop);
+  new ResizeObserver(() => {
+    if (!animations.length) return;
+    stop();
+    start();
+  }).observe(figure);
+</script>

@@ -1,0 +1,74 @@
+---
+import Render from '../components/Render.astro';
+import { copy } from '../copy';
+---
+
+<section class="section" id="idle">
+  <div class="view ground"><Render view="side" light="idle" sizes="(max-width: 50rem) 190vw, 100vw" /><i class="vignette below"></i><i class="vignette sides"></i></div>
+  <div class="words">
+    <h2>{copy.idle.title}</h2>
+    <p class="lede">{copy.idle.text}</p>
+  </div>
+</section>
+
+<style>
+  /* As wide as the window, and gone before its edges. */
+  .view {
+    inline-size: 100vw;
+    margin-inline: calc(50% - 50vw);
+    overflow: clip;
+  }
+
+  .below {
+    inset-block-start: 78%;
+    mask: linear-gradient(transparent, #000);
+  }
+
+  .sides { mask: linear-gradient(90deg, #000, transparent 12% 88%, #000); }
+
+  .words {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 1.5rem 4rem;
+    margin-block-start: clamp(1.5rem, 2vw, 2rem);
+  }
+
+  /* Without scripts. */
+  .section :global([data-light]) { --light: 0.85; }
+
+  @media (max-width: 50rem) {
+    .view :global(.render) { inline-size: 190%; margin-inline-start: -42%; }
+    .words { grid-template-columns: 1fr; }
+  }
+</style>
+
+<script>
+  import { keepLive, whileVisible } from '../lib/live';
+
+  const light = document.querySelector<HTMLElement>('[data-light="idle"]')!;
+  const view = light.parentElement!;
+  let request = 0;
+
+  /** Dark until the picture is well on screen, brightest only in the very middle, and dark again before it leaves. */
+  function draw() {
+    request = 0;
+    const { top, height } = view.getBoundingClientRect();
+    const distance = Math.abs(top + height / 2 - innerHeight / 2) / (innerHeight * 0.55);
+    const opacity = String(Number((Math.max(1 - distance, 0) ** 1.6).toFixed(3)));
+    if (light.style.getPropertyValue('--light') === opacity) return;
+    keepLive(view);
+    light.style.setProperty('--light', opacity);
+  }
+
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const update = () => { request ||= requestAnimationFrame(draw); };
+    whileVisible(view, () => {
+      for (const type of ['scroll', 'resize']) addEventListener(type, update, { passive: true });
+      draw();
+    }, () => {
+      for (const type of ['scroll', 'resize']) removeEventListener(type, update);
+      draw();
+    });
+    draw();
+  }
+</script>

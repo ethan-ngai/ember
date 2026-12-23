@@ -1,0 +1,106 @@
+---
+/** A few sparks that rise from the end of the page and go out on the way, behind the last section and the footer. */
+---
+
+<div class="sparks" data-sparks aria-hidden="true"></div>
+
+<style>
+  .sparks {
+    position: absolute;
+    inset: auto 0 0;
+    block-size: min(34rem, 80svh);
+    overflow: clip;
+    pointer-events: none;
+  }
+
+  .sparks :global(i) {
+    position: absolute;
+    inset: 100% auto auto 0;
+    inline-size: 3.4px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    opacity: 0;
+  }
+</style>
+
+<script>
+  import { whileVisible } from '../lib/live';
+
+  const root = document.querySelector<HTMLElement>('[data-sparks]')!;
+
+  /** From just risen to gone out: the flame's colors in `global.css`. */
+  const COLORS = [[255, 204, 107], [255, 107, 41], [140, 33, 13]] as const;
+  /** How often they cool down, in milliseconds. Each step is too small to see. */
+  const COOLING = 250;
+  /** Pixels of the page's width for each spark. */
+  const SPACE = 70;
+  /** Keyframes per second, just enough to follow the flicker: the browser looks through them with every frame. */
+  const RATE = 6;
+  /** Of the largest spark, as drawn above. */
+  const RADIUS = 1.7;
+
+  const between = (low: number, high: number) => low + Math.random() * (high - low);
+
+  /** Lets a spark rise, and then another in its place. The browser moves them by itself; see `Steady.astro`. */
+  function rise(spark: HTMLElement, age = 0) {
+    const x = Math.random() * root.clientWidth;
+    const life = between(7, 12);
+    const speed = between(28, 52);
+    const size = between(0.8, RADIUS);
+    const sway = between(6, 22);
+    const phase = between(0, 7);
+
+    const count = Math.ceil(life * RATE);
+    const frames = Array.from({ length: count + 1 }, (_, i) => {
+      const share = i / count, at = share * life;
+      const flicker = 0.85 + 0.15 * Math.sin(at * 9 + phase);
+      const left = x + sway * (Math.sin(at * 0.7 + phase) + 0.4 * Math.sin(at * 1.9 + phase * 2));
+      return {
+        opacity: Math.min(at / 0.8, 1) * (1 - share ** 2) * 0.85 * flicker,
+        transform: `translate(${left - RADIUS}px, ${-at * speed - RADIUS}px) scale(${(size / RADIUS) * (1 - share * 0.4)})`,
+      };
+    });
+    // A new one starts a while after the last.
+    const animation = spark.animate(frames, { duration: life * 1000, delay: (between(0, 3) - age) * 1000 });
+    animation.onfinish = () => rise(spark);
+  }
+
+  /** The one thing that the browser cannot do without drawing them again. */
+  function cool() {
+    for (const spark of root.children) {
+      const share = spark.getAnimations()[0]?.effect?.getComputedTiming().progress ?? 0;
+      const place = Math.min(share * 1.15, 0.999) * (COLORS.length - 1);
+      const from = COLORS[Math.floor(place)]!, to = COLORS[Math.floor(place) + 1]!;
+      const color = from.map((value, i) => Math.round(value + (to[i]! - value) * (place % 1)));
+      (spark as HTMLElement).style.background = `rgb(${color.join(' ')})`;
+    }
+  }
+
+  let timer = 0;
+
+  function start() {
+    const count = Math.min(Math.max(Math.round(root.clientWidth / SPACE), 7), 24);
+    for (let i = 0; i < count; i++) {
+      const spark = document.createElement('i');
+      root.append(spark);
+      rise(spark, between(0, 9));
+    }
+    cool();
+    timer = window.setInterval(cool, COOLING);
+  }
+
+  function stop() {
+    clearInterval(timer);
+    root.replaceChildren();
+  }
+
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    whileVisible(root, start, stop);
+    let width = root.clientWidth;
+    new ResizeObserver(() => {
+      if (width === (width = root.clientWidth) || !root.childElementCount) return;
+      stop();
+      start();
+    }).observe(root);
+  }
+</script>

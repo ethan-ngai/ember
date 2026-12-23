@@ -1,0 +1,172 @@
+@font-face {
+  font-family: 'Figtree';
+  font-weight: 300 900;
+  font-display: swap;
+  src: url('@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2') format('woff2');
+}
+
+/* For the app's windows, away from Apple's devices. */
+@font-face {
+  font-family: 'Inter';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2') format('woff2');
+}
+
+:root {
+  /* From the app's Theme.swift. */
+  --ember: #ff6b29;
+  --coal: #8c210d;
+  --flame: #ffcc6b;
+
+  --ground: #070809;
+  --raised: #0c0d0e;
+  --line: rgb(255 255 255 / 0.08);
+  --text: #f3f2f0;
+  --quiet: #9a9b9e;
+  /* The backlight's own color, a slightly cool white. */
+  --key-light: #f5f8fc;
+
+  /* San Francisco where there is one; the others download Inter, the closest open font. */
+  --system-font: -apple-system, BlinkMacSystemFont, Inter, sans-serif;
+  --page: min(76rem, 100vw - 2 * var(--margin));
+  --margin: clamp(1.25rem, 5vw, 4rem);
+  --section: clamp(7rem, 15vw, 13rem);
+
+  /*
+   * White, 4 of 255 steps at most: without it, the dark gradients show bands. It lies behind everything, and the
+   * pictures are added to it like light. Surfaces that cover it have it again.
+   */
+  --grain: url('/grain.webp') 0 0 / 64px;
+
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-block-start: 5rem;
+  background: var(--grain), var(--ground);
+}
+
+body {
+  position: relative;
+  margin: 0;
+  color: var(--text);
+  font: 400 1.0625rem/1.55 Figtree, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Pictures may run off the sides. Not on the body, where it would apply to the window and still scroll. */
+main {
+  overflow-x: clip;
+}
+
+h1, h2, h3, p, ol, dl, dd, pre {
+  margin: 0;
+  padding: 0;
+}
+
+h1, h2 {
+  font-weight: 560;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+h2 {
+  font-size: clamp(2.35rem, 5.2vw, 4.5rem);
+}
+
+p {
+  text-wrap: pretty;
+}
+
+a {
+  color: inherit;
+}
+
+button, select, input {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ember);
+  outline-offset: 3px;
+}
+
+.section {
+  inline-size: var(--page);
+  margin-inline: auto;
+  padding-block-start: var(--section);
+}
+
+.lede {
+  max-inline-size: 34em;
+  color: var(--quiet);
+  font-size: clamp(1.0625rem, 1.35vw, 1.1875rem);
+}
+
+.note {
+  color: var(--quiet);
+  font-size: 0.9375rem;
+}
+
+/* A piece of the page that a picture shines on; see `Render.astro`. */
+.ground {
+  position: relative;
+  isolation: isolate;
+  background: var(--grain), var(--ground);
+}
+
+/* Lies over a picture where it fades into the page, with a mask that is the opposite of the picture's. */
+.vignette {
+  position: absolute;
+  /* A little over the edge, which may lie between two pixels. */
+  inset: -1px;
+  background: var(--grain), var(--ground);
+  pointer-events: none;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  min-block-size: 2.875rem;
+  padding: 0 1.15rem;
+  border: 0;
+  border-radius: 0.7rem;
+  background: var(--text);
+  color: #0b0b0b;
+  font-size: 1rem;
+  font-weight: 560;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s, scale 0.15s;
+}
+
+.button:hover { background: #fff; }
+.button:active { scale: 0.98; }
+
+.button.secondary {
+  background: var(--grain), #1b1b1c;
+  color: var(--text);
+}
+
+.button.secondary:hover { background: var(--grain), #262628; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,0 +1,106 @@
+---
+import AppleLogo from '../components/AppleLogo.astro';
+import GitHubLink from '../components/GitHubLink.astro';
+import Homebrew from '../components/Homebrew.astro';
+import MenuPanel from '../components/MenuPanel.astro';
+import Render from '../components/Render.astro';
+import { copy, links } from '../copy';
+---
+
+<section class="hero">
+  <div class="top">
+    <div class="offer">
+      <h1>{copy.hero.title.map((line) => <span>{line}{' '}</span>)}</h1>
+      <p class="lede">{copy.hero.text}</p>
+      <div class="actions">
+        <a class="button" href={links.download}><AppleLogo />{copy.hero.action}</a>
+        <GitHubLink class="button secondary" href={links.repository}>{copy.hero.source}</GitHubLink>
+      </div>
+      <div class="brew"><Homebrew /></div>
+    </div>
+    <div class="control"><MenuPanel /></div>
+  </div>
+  <div class="machine ground"><Render view="hero" light="hero" alt={copy.hero.picture} sizes="(max-width: 60rem) 120vw, min(100vw, 105rem, 144svh)" /><i class="vignette"></i></div>
+</section>
+
+<style>
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    min-block-size: calc(100svh - 4rem);
+    padding-block-start: clamp(2.5rem, 7svh, 5.5rem);
+  }
+
+  .top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 2rem;
+    inline-size: var(--page);
+    margin-inline: auto;
+  }
+
+  h1 {
+    font-size: clamp(2.6rem, 5.5vw, 5rem);
+  }
+
+  h1 span {
+    display: block;
+  }
+
+  .lede {
+    max-inline-size: 30em;
+    margin-block-start: 1.4rem;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-block-start: 1.75rem;
+  }
+
+  .brew {
+    display: flex;
+    margin-block-start: 0.75rem;
+  }
+
+  .control {
+    z-index: 1;
+    font-size: 1rem;
+  }
+
+  .machine {
+    inline-size: min(100vw, 105rem, 144svh);
+    margin-inline: auto;
+    margin-block: 1.4% -5%;
+  }
+
+  /* Eased, so that neither end of the fade can be seen. */
+  .vignette {
+    inset-block-start: 62%;
+    mask: linear-gradient(transparent, rgb(0 0 0 / 0.14) 18.4%, rgb(0 0 0 / 0.5) 44.7%, rgb(0 0 0 / 0.86) 71.1%, rgb(0 0 0 / 0.97) 86.8%, #000);
+  }
+
+  @media (max-width: 60rem) {
+    /* The palm rest may leave the screen; the keys may not. */
+    .machine { inline-size: 120vw; margin-inline-start: -10vw; }
+
+    /* Smaller, so that the panel still fits beside the words. */
+    .top { gap: 1.5rem; }
+    .actions :global(.button) { padding-inline: 0.9rem; font-size: 0.9375rem; }
+    .brew :global(code) { font-size: 0.8125rem; }
+    .control { inline-size: 17.5rem; font-size: 0.9375rem; }
+  }
+
+  @media (max-width: 49rem) {
+    .control { inline-size: auto; font-size: 1rem; }
+    .top { grid-template-columns: minmax(0, 1fr); gap: 2.5rem; }
+    .control :global(.panel) { inline-size: 100%; max-inline-size: 26rem; }
+  }
+
+  @media (max-width: 30rem) {
+    .actions :global(.button) { flex: 1; justify-content: center; padding-inline: 0.5rem; font-size: 0.9375rem; }
+  }
+</style>

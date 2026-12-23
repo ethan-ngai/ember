@@ -1,0 +1,211 @@
+---
+import Check from '@lucide/astro/icons/check';
+import ChevronsUpDown from '@lucide/astro/icons/chevrons-up-down';
+
+/**
+ * A pop-up button like the system's. Focus stays on the button while the menu is open. Dispatches `choose`
+ * with the chosen value.
+ */
+interface Props {
+  id: string;
+  /** Id of the text that names it. */
+  labelledby: string;
+  options: { value: string; name: string }[];
+  value: string;
+}
+
+const { id, labelledby, options, value } = Astro.props;
+const chosen = options.findIndex((option) => option.value === value);
+---
+
+<pop-up style={`--active: ${chosen}`}>
+  <button type="button" role="combobox" id={id} aria-labelledby={`${labelledby} ${id}`} aria-haspopup="listbox" aria-expanded="false" aria-controls={`${id}-menu`}>
+    <span data-name>{options[chosen]!.name}</span><ChevronsUpDown />
+  </button>
+  <ul role="listbox" id={`${id}-menu`} aria-labelledby={labelledby}>
+    {options.map((option, i) => (
+      <li role="option" id={`${id}-${option.value}`} data-value={option.value} aria-selected={i === chosen ? 'true' : 'false'}><Check />{option.name}</li>
+    ))}
+  </ul>
+</pop-up>
+
+<style>
+  pop-up {
+    --row: 2.25rem;
+
+    position: relative;
+    display: block;
+    flex: none;
+  }
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-block-size: 2.25rem;
+    padding: 0 0.55rem 0 0.8rem;
+    border: 0;
+    border-radius: 0.55rem;
+    background: rgb(255 255 255 / 0.09);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.2s;
+  }
+
+  button:hover,
+  button[aria-expanded='true'] { background: rgb(255 255 255 / 0.16); }
+
+  button :global(svg) {
+    flex: none;
+    inline-size: 1rem;
+    block-size: 1rem;
+    color: rgb(255 255 255 / 0.6);
+  }
+
+  span { overflow: clip; overflow-clip-margin: 0.2rem; }
+
+  ul {
+    position: absolute;
+    inset: calc(100% + 0.4rem) 0 auto auto;
+    z-index: 2;
+    margin: 0;
+    padding: 0.35rem;
+    border-radius: 0.85rem;
+    background: var(--grain), rgb(42 43 46 / 0.86);
+    backdrop-filter: blur(24px) saturate(1.4);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1), 0 0 0 1px rgb(0 0 0 / 0.5), 0 1rem 2.5rem rgb(0 0 0 / 0.5);
+    list-style: none;
+    transform-origin: 100% 0;
+    transition: opacity 0.16s, scale 0.16s, visibility 0.16s;
+  }
+
+  [aria-expanded='false'] + ul {
+    visibility: hidden;
+    opacity: 0;
+    scale: 0.94;
+  }
+
+  [aria-expanded='true'] + ul { transition: opacity 0.12s, scale 0.32s cubic-bezier(0.3, 1.35, 0.5, 1); }
+
+  /* One highlight that moves from row to row. */
+  ul::before {
+    content: '';
+    position: absolute;
+    inset: 0.35rem 0.35rem auto;
+    block-size: var(--row);
+    border-radius: 0.55rem;
+    background: var(--ember);
+    translate: 0 calc(var(--active) * var(--row));
+    transition: translate 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  @media (max-width: 45rem) {
+    ul { inset-inline: 0 auto; transform-origin: 0 0; }
+  }
+
+  li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    block-size: var(--row);
+    padding-inline: 0.5rem 1.4rem;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 0.15s;
+  }
+
+  li[data-active] { color: #180802; }
+
+  li :global(svg) {
+    inline-size: 1rem;
+    block-size: 1rem;
+    stroke-width: 2.5;
+    transition: opacity 0.15s, scale 0.25s;
+  }
+
+  li[aria-selected='false'] :global(svg) {
+    opacity: 0;
+    scale: 0.4;
+  }
+</style>
+
+<script>
+  import { changeText } from '../lib/motion';
+
+  class PopUp extends HTMLElement {
+    #button = this.querySelector('button')!;
+    #name = this.querySelector<HTMLElement>('[data-name]')!;
+    #options = [...this.querySelectorAll<HTMLElement>('[role="option"]')];
+    #active = 0;
+
+    connectedCallback() {
+      this.#button.addEventListener('click', () => (this.#isOpen ? this.#close() : this.#open()));
+      this.#button.addEventListener('blur', () => this.#close());
+      this.#button.addEventListener('keydown', (event) => this.#press(event));
+      this.#options.forEach((option, i) => {
+        // Keeps the focus on the button.
+        option.addEventListener('pointerdown', (event) => event.preventDefault());
+        option.addEventListener('mousedown', (event) => event.preventDefault());
+        option.addEventListener('pointermove', () => this.#highlight(i));
+        option.addEventListener('click', () => this.#choose(i));
+      });
+    }
+
+    get #isOpen() {
+      return this.#button.getAttribute('aria-expanded') === 'true';
+    }
+
+    #open() {
+      this.#highlight(this.#options.findIndex((option) => option.getAttribute('aria-selected') === 'true'));
+      this.#button.setAttribute('aria-expanded', 'true');
+      // Safari does not focus a clicked button by itself.
+      this.#button.focus();
+    }
+
+    #close() {
+      this.#button.setAttribute('aria-expanded', 'false');
+      this.#button.removeAttribute('aria-activedescendant');
+    }
+
+    #highlight(index: number) {
+      this.#active = Math.min(Math.max(index, 0), this.#options.length - 1);
+      this.style.setProperty('--active', String(this.#active));
+      this.#options.forEach((option, i) => option.toggleAttribute('data-active', i === this.#active));
+      this.#button.setAttribute('aria-activedescendant', this.#options[this.#active]!.id);
+    }
+
+    #choose(index: number) {
+      const chosen = this.#options[index]!;
+      for (const option of this.#options) option.setAttribute('aria-selected', String(option === chosen));
+      changeText(this.#name, chosen.textContent!.trim(), { fit: 'width' });
+      this.#close();
+      this.dispatchEvent(new CustomEvent('choose', { detail: chosen.dataset.value }));
+    }
+
+    #press(event: KeyboardEvent) {
+      const { key } = event;
+      if (!this.#isOpen) {
+        if (key !== 'ArrowDown' && key !== 'ArrowUp') return;
+        event.preventDefault();
+        return this.#open();
+      }
+      if (key === 'Tab') return this.#choose(this.#active);
+      const actions: Record<string, () => void> = {
+        ArrowDown: () => this.#highlight(this.#active + 1),
+        ArrowUp: () => this.#highlight(this.#active - 1),
+        Home: () => this.#highlight(0),
+        End: () => this.#highlight(this.#options.length - 1),
+        Enter: () => this.#choose(this.#active),
+        ' ': () => this.#choose(this.#active),
+        Escape: () => this.#close(),
+      };
+      const action = actions[key];
+      if (!action) return;
+      event.preventDefault();
+      action();
+    }
+  }
+
+  customElements.define('pop-up', PopUp);
+</script>

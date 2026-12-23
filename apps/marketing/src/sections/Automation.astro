@@ -1,0 +1,32 @@
+---
+import SettingsWindow from '../components/SettingsWindow.astro';
+import { copy } from '../copy';
+---
+
+<section class="section" id="automation">
+  <div class="words">
+    <h2>{copy.automation.title}</h2>
+    <p class="lede">{copy.automation.text}</p>
+  </div>
+  <SettingsWindow />
+</section>
+
+<style>
+  .section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
+    gap: 2.5rem clamp(2rem, 5vw, 5rem);
+    align-items: center;
+  }
+
+  .words {
+    display: grid;
+    gap: 1.4rem;
+  }
+
+  h2 { font-size: clamp(2.35rem, 3.5vw, 3rem); }
+
+  @media (max-width: 64rem) {
+    .section { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>

@@ -1,0 +1,105 @@
+---
+import places from '../assets/render/places.json';
+
+/**
+ * A view of the keyboard made by `render/render.sh`. Its layers are added together like real light: the machine
+ * in a dark room, its backlight and, in the hero, the backlight in the colors of the burning edge, both under a shade that `sweep.ts` draws. In the view of
+ * the brightness keys, each layer also has these keys on their way down; see `Shortcuts.astro`.
+ */
+interface Props {
+  view: 'hero' | 'keys' | 'side';
+  /** Which script controls the light; see `shared-level.ts` and `sweep.ts`. */
+  light: 'hero' | 'shared' | 'idle';
+  sizes: string;
+  /** Left out where the picture is decorative. */
+  alt?: string;
+}
+
+const { view, light, sizes, alt = '' } = Astro.props;
+const pictures = import.meta.glob<{ default: ImageMetadata }>('../assets/render/*.avif', { eager: true });
+const picture = (layer: string) =>
+  Object.entries(pictures)
+    .filter(([path]) => new RegExp(`/${view}-${layer}-\\d+\\.avif$`).test(path))
+    .map(([, file]) => file.default)
+    .sort((a, b) => a.width - b.width);
+const srcset = (all: ImageMetadata[], share = 1) => all.map((one) => `${one.src} ${Math.round(one.width / share)}w`).join(', ');
+const percent = (share: number) => `${share * 100}%`;
+const isFirst = light === 'hero';
+
+const layers: { name: string; attributes: Record<string, string>; priority: 'high' | 'low' | 'auto' }[] = [
+  { name: 'dark', attributes: {}, priority: isFirst ? 'high' : 'auto' },
+  { name: 'light', attributes: { 'data-light': light }, priority: 'auto' },
+  ...(isFirst ? [{ name: 'burn', attributes: { 'data-burn': '' }, priority: 'low' as const }] : []),
+];
+const presses = view === 'keys' ? Object.entries(places.keys) : [];
+---
+
+<div class="render" data-keyboard={light}>
+  {layers.map(({ name, attributes, priority }) => {
+    const all = picture(name), { src, width, height } = all.at(-1)!;
+    return (
+      <div class="layer" {...attributes}>
+        <img src={src} srcset={srcset(all)} sizes={sizes} width={width} height={height} loading={isFirst && name !== 'burn' ? 'eager' : 'lazy'} fetchpriority={priority} decoding="async" alt={name === 'dark' ? alt : ''} />
+        {isFirst && name !== 'dark' && <canvas class="shade"></canvas>}
+        {presses.map(([key, { area: [left, top, wide, high] }]) => {
+          const strip = picture(`${key}-${name}`);
+          return (
+            <div class="press" style={`left: ${percent(left!)}; top: ${percent(top!)}; width: ${percent(wide!)}; height: ${percent(high!)}`} data-press={key}>
+              <img src={strip.at(-1)!.src} srcset={srcset(strip, wide)} sizes={sizes} loading="lazy" decoding="async" alt="" />
+              <canvas></canvas>
+            </div>
+          );
+        })}
+      </div>
+    );
+  })}
+</div>
+
+<style>
+  /*
+   * The layers shine on what the picture lies on: an isolated element with the page's ground, or one that itself
+   * shines on its surroundings. Blended with the page, or with a mask, a picture would make the browser draw the
+   * whole window again for everything that moves on it. Its edges fade under a `.vignette` instead.
+   */
+  .render { position: relative; }
+  .layer:first-child { mix-blend-mode: screen; }
+
+  img {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+  }
+
+  .layer + .layer {
+    position: absolute;
+    inset: 0;
+    /* What `screen` would leave of it on the ground: the light is only added, which one layer less can do. */
+    opacity: calc(var(--light, 1) * var(--share, 0.969));
+    mix-blend-mode: plus-lighter;
+  }
+
+  /* Lies over the still picture. The image only picks and loads the strip that the canvas shows a step of. */
+  .press {
+    position: absolute;
+    overflow: clip;
+  }
+
+  .press img { visibility: hidden; }
+
+  /*
+   * Each has a layer of its own while something changes; see `live.ts`. Otherwise the browser draws the large
+   * pictures again with each change of brightness or pressed key, and the key goes down late.
+   */
+  [data-live] .layer { will-change: opacity; }
+  [data-live] canvas { will-change: transform; }
+
+  canvas {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  [data-burn], .shade { visibility: hidden; }
+  [data-sweeping] :is([data-burn], .shade) { visibility: visible; }
+</style>

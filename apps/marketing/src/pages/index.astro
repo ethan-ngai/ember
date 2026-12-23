@@ -1,0 +1,159 @@
+---
+import AppIcon from '../components/AppIcon.astro';
+import AppleLogo from '../components/AppleLogo.astro';
+import GitHubLink from '../components/GitHubLink.astro';
+import Head from '../components/Head.astro';
+import Sparks from '../components/Sparks.astro';
+import StructuredData from '../components/StructuredData.astro';
+import { copy, links } from '../copy';
+import Automation from '../sections/Automation.astro';
+import Hero from '../sections/Hero.astro';
+import Idle from '../sections/Idle.astro';
+import Install from '../sections/Install.astro';
+import Levels from '../sections/Levels.astro';
+import Questions from '../sections/Questions.astro';
+import Shortcuts from '../sections/Shortcuts.astro';
+import Steady from '../sections/Steady.astro';
+
+const { nav, footer, meta } = copy;
+---
+
+<!doctype html>
+<html lang="en">
+  <Head title={meta.title} description={meta.description}><StructuredData /></Head>
+  <body>
+    <a class="skip button" href="#main">{nav.skip}</a>
+    <header data-header>
+      <nav aria-label="Main">
+        <a class="brand" href="/"><AppIcon width={32} />Ember</a>
+        <GitHubLink href={links.repository}>{nav.source}</GitHubLink>
+        <a class="button" href="#install"><AppleLogo />{nav.action}</a>
+      </nav>
+    </header>
+    <main id="main">
+      <Hero />
+      <Levels />
+      <Steady />
+      <Shortcuts />
+      <Automation />
+      <Idle />
+      <Questions />
+      <Install />
+    </main>
+    <footer>
+      <a class="brand" href="/"><AppIcon width={32} />Ember</a>
+      <a href={links.repository}>{footer.source}</a>
+      <a href={links.contributing}>{footer.contributing}</a>
+      <a href={links.issues}>{footer.issues}</a>
+      <a href={links.license}>{footer.license}</a>
+      <p class="note">{footer.copyright}</p>
+    </footer>
+    <Sparks />
+  </body>
+</html>
+
+<style>
+  .skip {
+    position: fixed;
+    inset: 0.6rem auto auto 0.6rem;
+    z-index: 3;
+  }
+
+  .skip:not(:focus) { translate: 0 -5rem; }
+
+  header {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: var(--grain), rgb(7 8 9 / 0.78);
+  }
+
+  /* Only over something: the blur slows down everything that moves on the page. */
+  header:not([data-clear]) { backdrop-filter: blur(16px); }
+
+  nav {
+    display: flex;
+    align-items: center;
+    gap: 1.6rem;
+    inline-size: var(--page);
+    block-size: 4rem;
+    margin-inline: auto;
+  }
+
+  nav :global(.github),
+  footer a:not(.brand) {
+    padding-block: 0.6rem;
+    color: var(--quiet);
+    text-decoration: none;
+    font-size: 0.975rem;
+  }
+
+  nav :global(.github:hover),
+  footer a:not(.brand):hover { color: var(--text); }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-inline-end: auto;
+    font-size: 1.15rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .brand :global(img) {
+    inline-size: 2rem;
+    block-size: auto;
+  }
+
+  nav .button {
+    min-block-size: 2.4rem;
+    padding-inline: 0.95rem;
+    border-radius: 0.6rem;
+    font-size: 0.95rem;
+  }
+
+  footer {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.6rem;
+    inline-size: var(--page);
+    margin-inline: auto;
+    padding-block: 2rem 3rem;
+  }
+
+  footer .note { font-size: 0.975rem; }
+
+  @media (max-width: 52rem) {
+    nav { gap: 1.1rem; }
+    footer .brand { inline-size: 100%; }
+  }
+
+  @media (max-width: 22rem) {
+    nav { gap: 0.7rem; }
+    nav .button { padding-inline: 0.6rem; font-size: 0.875rem; }
+  }
+</style>
+
+<script>
+  const header = document.querySelector<HTMLElement>('[data-header]')!;
+  const blocks = document.querySelectorAll('main :is(h1, h2, h3, p, a, .panel, .command, .ground, .chart, .whole, .edge, .led, [data-lines], .window, article, .icon), footer');
+  let observer: IntersectionObserver | undefined;
+
+  function observe() {
+    const under = new Set<Element>();
+    observer?.disconnect();
+    // The header's part of the window, and a little below it.
+    observer = new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) under[isIntersecting ? 'add' : 'delete'](target);
+      header.toggleAttribute('data-clear', !under.size);
+    }, { rootMargin: `0px 0px ${80 - innerHeight}px` });
+    for (const block of blocks) observer.observe(block);
+  }
+
+  observe();
+  addEventListener('resize', observe);
+</script>

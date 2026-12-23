@@ -1,0 +1,44 @@
+---
+import preview from '../assets/preview.jpg';
+import { copy, links } from '../copy';
+
+/** The page's facts for search engines, as schema.org describes them. Only what the page also says. */
+const { site } = Astro;
+const home = site?.href;
+const id = (name: string) => `${home ?? ''}#${name}`;
+
+const data = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    { '@type': 'WebSite', '@id': id('website'), name: 'Ember', url: home, description: copy.meta.description, inLanguage: 'en' },
+    {
+      '@type': 'SoftwareApplication',
+      '@id': id('app'),
+      name: 'Ember',
+      url: home,
+      description: copy.meta.description,
+      image: site && new URL(preview.src, site).href,
+      applicationCategory: 'UtilitiesApplication',
+      operatingSystem: 'macOS 14 or later',
+      softwareRequirements: 'Apple Silicon MacBook with a backlit keyboard',
+      downloadUrl: links.releases,
+      license: links.license,
+      sameAs: links.repository,
+      isAccessibleForFree: true,
+      offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
+      author: { '@type': 'Person', name: 'Ethan Ngai' },
+    },
+    {
+      '@type': 'FAQPage',
+      '@id': id('questions'),
+      mainEntity: copy.questions.items.map(({ question, answer }) => ({
+        '@type': 'Question',
+        name: question,
+        acceptedAnswer: { '@type': 'Answer', text: answer },
+      })),
+    },
+  ],
+};
+---
+
+<script is:inline type="application/ld+json" set:html={JSON.stringify(data).replaceAll('<', '\\u003c')} />
