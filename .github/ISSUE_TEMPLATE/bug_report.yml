@@ -1,0 +1,24 @@
+name: Bug report
+description: Something does not work, or stopped working after a macOS update
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what the keyboard did instead.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Right after the problem occurs, open Settings > General > Diagnostics, click Copy and paste the result here. Ember leaves out identifying details.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: crash
+    attributes:
+      label: Crash report
+      description: Only if Ember quit by itself. In Console, open Crash Reports and look for Ember. Remove personal details such as your user name in file paths.
