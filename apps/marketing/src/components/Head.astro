@@ -16,7 +16,7 @@ interface Props {
 
 const { title, description, isHidden } = Astro.props;
 const { site } = Astro;
-/** Both have to be absolute, so they are left out while `SITE_URL` is not set; see `astro.config.mjs`. */
+/** Both have to be absolute. The address is set in `astro.config.mjs`. */
 const address = site && new URL(Astro.url.pathname, site).href;
 const image = site && new URL(preview.src, site).href;
 const touchIcon = await getImage({ src: icon, width: 180, format: 'png' });

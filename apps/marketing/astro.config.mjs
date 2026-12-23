@@ -33,11 +33,8 @@ const inlineScripts = {
   },
 };
 
-/** Where the page is published, such as `https://example.com`. Search engines and link previews need full addresses. */
-const site = process.env.SITE_URL || undefined;
-if (!site && process.argv.includes('build')) {
-  console.warn('SITE_URL is not set: the build has no canonical address, preview image or sitemap entries.');
-}
+/** Where the page is published. Search engines and link previews need full addresses. */
+const site = process.env.SITE_URL || 'https://ember.ethanngai.com';
 
 export default defineConfig({
   site,
