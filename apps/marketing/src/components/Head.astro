@@ -50,6 +50,9 @@ const touchIcon = await getImage({ src: icon, width: 180, format: 'png' });
     </>
   )}
   <meta name="theme-color" content="#070809" />
+  <meta name="color-scheme" content="dark" />
+  <!-- Asks Dark Reader not to darken the page a second time. For Noir, see `global.css`. -->
+  <meta name="darkreader-lock" />
   <link rel="icon" sizes="48x48" href="/favicon.ico" />
   <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg" />
   <link rel="apple-touch-icon" href={touchIcon.src} />

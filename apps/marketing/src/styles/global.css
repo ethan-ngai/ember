@@ -54,6 +54,14 @@ html {
   background: var(--grain), var(--ground);
 }
 
+/*
+ * Changes nothing: the page is always dark. Noir, a Safari extension that darkens pages, leaves only those alone
+ * that have a color in such a rule; it does not look at `color-scheme`. Without a variable, so that it is sure to count.
+ */
+@media (prefers-color-scheme: dark) {
+  html { background-color: #070809; }
+}
+
 body {
   position: relative;
   margin: 0;
