@@ -2,6 +2,14 @@ import AppKit
 import Testing
 @testable import ember
 
+/// Runs `body` with an empty store and removes what it saved.
+private func withTemporaryStore(_ body: (SettingsStore) throws -> Void) throws {
+    let suite = "ember.tests.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    try body(SettingsStore(defaults: defaults))
+}
+
 struct KeyboardLevelTests {
     @Test func sliderPositionsRoundTrip() {
         for position in [0, 0.05, 0.2, 0.49, 0.5, 0.75, 1] {
@@ -32,9 +40,7 @@ struct KeyboardLevelTests {
         #expect(Set(duties).count == duties.count)
         #expect(DutyScale.duty(forDepth: 1, floorDuty: 54) == 53)
     }
-}
 
-struct FineStepTests {
     @Test func everyFineStepChangesTheLight() {
         var level = KeyboardLevel.off, duties: [Int] = []
         while level.stepped(up: true, fine: true).isDim || level == .off {
@@ -76,63 +82,22 @@ struct ScheduleTests {
 
 struct SettingsStoreTests {
     @Test func savesAndLoads() throws {
-        let suite = "ember.tests"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = SettingsStore(defaults: defaults)
-        defaults.removePersistentDomain(forName: suite)
-        #expect(store.load() == nil)
+        try withTemporaryStore { store in
+            #expect(store.load() == nil)
 
-        var settings = EmberSettings()
-        settings.level = .dim(depth: 0.3)
-        settings.schedule.trigger = .darkMode
-        settings.hotKeys[.toggle] = HotKey(keyCode: 2, modifiers: [.command, .control], label: "D")
-        settings.reactions = [.externalKeyboard: .turnOff]
-        store.save(settings)
-        #expect(store.load() == settings)
+            var settings = EmberSettings()
+            settings.level = .dim(depth: 0.3)
+            settings.schedule.trigger = .darkMode
+            settings.hotKeys[.toggle] = HotKey(keyCode: 2, modifiers: [.command, .control], label: "D")
+            settings.reactions = [.externalKeyboard: .turnOff]
+            store.save(settings)
+            #expect(store.load() == settings)
 
-        #expect(store.loadFloorDuty() == nil)
-        store.saveFloorDuty(54.25)
-        #expect(store.loadFloorDuty() == 54.25)
-        #expect(store.loadFloorDuty(system: "another Mac") == nil)
-    }
-}
-
-@MainActor
-struct DimmingSwitchTests {
-    private func model(_ defaults: UserDefaults) -> AppModel {
-        AppModel(backlight: .failure(.noBacklitKeyboard), store: SettingsStore(defaults: defaults))
-    }
-
-    @Test func returnsToTheLastLevelOnEachSide() throws {
-        let suite = "ember.tests.switch"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let model = model(defaults)
-
-        model.setDimming(true)
-        #expect(model.level == .standardDim)
-        model.setLevel(.native(brightness: 0.5))
-        model.setLevel(.dim(depth: 0.25))
-        model.setDimming(false)
-        #expect(model.level == .native(brightness: 0.5))
-        model.setDimming(true)
-        #expect(model.level == .dim(depth: 0.25))
-        model.setLevel(.off)
-        model.setDimming(true)
-        #expect(model.level == .dim(depth: 0.25))
-    }
-
-    @Test func oneCombinationDoesOneThing() throws {
-        let suite = "ember.tests.hotkeys"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let model = model(defaults)
-        let hotKey = HotKey(keyCode: 2, modifiers: [.option, .command], label: "D")
-
-        model.setHotKey(hotKey, for: .toggle)
-        model.setHotKey(hotKey, for: .dimmer)
-        #expect(model.settings.hotKeys == [.dimmer: hotKey])
+            #expect(store.loadFloorDuty() == nil)
+            store.saveFloorDuty(54.25)
+            #expect(store.loadFloorDuty() == 54.25)
+            #expect(store.loadFloorDuty(system: "another Mac") == nil)
+        }
     }
 
     /// Fields come and go between versions; the user's brightness must survive that.
@@ -145,6 +110,38 @@ struct DimmingSwitchTests {
         expected.level = .dim(depth: 0.77)
         expected.systemBrightness = 0.08
         #expect(try JSONDecoder().decode(EmberSettings.self, from: data) == expected)
+    }
+}
+
+@MainActor
+struct DimmingSwitchTests {
+    @Test func returnsToTheLastLevelOnEachSide() throws {
+        try withTemporaryStore { store in
+            let model = AppModel(backlight: .failure(.noBacklitKeyboard), store: store)
+
+            model.setDimming(true)
+            #expect(model.level == .standardDim)
+            model.setLevel(.native(brightness: 0.5))
+            model.setLevel(.dim(depth: 0.25))
+            model.setDimming(false)
+            #expect(model.level == .native(brightness: 0.5))
+            model.setDimming(true)
+            #expect(model.level == .dim(depth: 0.25))
+            model.setLevel(.off)
+            model.setDimming(true)
+            #expect(model.level == .dim(depth: 0.25))
+        }
+    }
+
+    @Test func oneCombinationDoesOneThing() throws {
+        try withTemporaryStore { store in
+            let model = AppModel(backlight: .failure(.noBacklitKeyboard), store: store)
+            let hotKey = HotKey(keyCode: 2, modifiers: [.option, .command], label: "D")
+
+            model.setHotKey(hotKey, for: .toggle)
+            model.setHotKey(hotKey, for: .dimmer)
+            #expect(model.settings.hotKeys == [.dimmer: hotKey])
+        }
     }
 }
 
@@ -204,21 +201,21 @@ struct BrightnessKeyTests {
 
 @MainActor
 struct DiagnosticsTests {
-    private func model(_ problem: BacklightProblem) throws -> AppModel {
-        let defaults = try #require(UserDefaults(suiteName: "diagnostics-\(UUID())"))
-        return AppModel(backlight: .failure(problem), store: SettingsStore(defaults: defaults))
-    }
-
     @Test func nameWhatIsMissing() throws {
-        let model = try model(.incompatibleSystem(missing: "KeyboardBrightnessClient"))
-        #expect(model.diagnostics.contains("Not compatible, missing KeyboardBrightnessClient"))
+        try withTemporaryStore { store in
+            let problem = BacklightProblem.incompatibleSystem(missing: "KeyboardBrightnessClient")
+            let model = AppModel(backlight: .failure(problem), store: store)
+            #expect(model.diagnostics.contains("Not compatible, missing KeyboardBrightnessClient"))
+        }
     }
 
     @Test func leaveOutTheUser() throws {
-        let model = try model(.noBacklitKeyboard)
-        model.start()
-        #expect(model.diagnostics.contains("Cannot control the backlight"))
-        #expect(!model.diagnostics.contains(NSUserName()))
+        try withTemporaryStore { store in
+            let model = AppModel(backlight: .failure(.noBacklitKeyboard), store: store)
+            model.start()
+            #expect(model.diagnostics.contains("Cannot control the backlight"))
+            #expect(!model.diagnostics.contains(NSUserName()))
+        }
     }
 
     @Test func historyKeepsTheLatest() {

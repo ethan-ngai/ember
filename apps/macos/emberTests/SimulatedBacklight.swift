@@ -10,7 +10,7 @@ final class SimulatedBacklight: KeyboardBacklight {
     private static let frame = 1.0 / 60
 
     /// Delay before the daemon acts on a write.
-    var latency = 0.002
+    private static let latency = 0.002
     /// Set while the display sleeps or the lid is closed: output off, writes remembered but not shown.
     var isBlanked = false {
         didSet { if isBlanked != oldValue { ramp(to: isBlanked ? 0 : Self.level(for: requested), milliseconds: 0) } }
@@ -51,7 +51,7 @@ final class SimulatedBacklight: KeyboardBacklight {
     func observeBrightness(_ handler: (@Sendable (Double) -> Void)?) {}
 
     private func ramp(to destination: Double, milliseconds: Int) {
-        let start = now + latency
+        let start = now + Self.latency
         var origin = level(at: start)
         if destination > 0 { origin = max(origin, 0.5) }
         fade = (origin, destination, Double(milliseconds) / 1000, start)

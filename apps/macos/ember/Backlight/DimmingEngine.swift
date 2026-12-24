@@ -4,10 +4,10 @@ import Foundation
 ///
 /// All hardware access happens on one queue; the public methods return immediately.
 nonisolated final class DimmingEngine: @unchecked Sendable {
-    enum Event: Equatable, Sendable {
+    enum Event {
         /// The dimmest duty macOS holds by itself, for `init` next time.
         case measuredFloor(duty: Double)
-        case holding(duty: Int, floorDuty: Int)
+        case holding(duty: Int)
         /// Another app or a system control set the brightness, and the engine let go.
         case overridden(brightness: Double)
     }
@@ -44,11 +44,11 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
             if self.depth == nil { claim() }
             self.depth = depth
             if let floorDuty, var holder {
-                let duty = DutyScale.duty(forDepth: depth, floorDuty: Int(floorDuty.rounded()))
+                let duty = Self.target(depth: depth, floorDuty: floorDuty)
                 guard duty != holder.target else { return }
                 holder.retarget(duty, now: Self.now)
                 self.holder = holder
-                onEvent(.holding(duty: duty, floorDuty: Int(floorDuty.rounded())))
+                onEvent(.holding(duty: duty))
             }
             run()
         }
@@ -86,6 +86,10 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
         TimeInterval(DispatchTime.now().uptimeNanoseconds) / 1e9
     }
 
+    private static func target(depth: Double, floorDuty: Double) -> Int {
+        DutyScale.duty(forDepth: depth, floorDuty: Int(floorDuty.rounded()))
+    }
+
     private func run() {
         guard let depth, darkReasons.isEmpty else { return }
         if holder == nil {
@@ -97,9 +101,9 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
                 schedule(at: Self.now + 1)
                 return
             }
-            let duty = DutyScale.duty(forDepth: depth, floorDuty: Int(floorDuty.rounded()))
+            let duty = Self.target(depth: depth, floorDuty: floorDuty)
             holder = DutyHolder(backlight: backlight, floorDuty: floorDuty, target: duty, now: Self.now)
-            onEvent(.holding(duty: duty, floorDuty: Int(floorDuty.rounded())))
+            onEvent(.holding(duty: duty))
         }
 
         switch holder?.tick(now: Self.now) {
@@ -116,7 +120,7 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
         // Ember wrote "off" for idle keys itself, so any other brightness is a choice. Not so while the display
         // sleeps: the daemon applies levels of its own around that.
         if depth != nil, darkReasons == [.idle], let brightness = backlight.brightness,
-           brightness > 0, !DutyHolder.isOwn(brightness) {
+           DutyHolder.isForeign(brightness) {
             return yield(to: brightness)
         }
         guard let brightness = holder?.overridingBrightness(now: Self.now) else { return }
@@ -132,7 +136,7 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
         backlight.setIdleDimmingSuspended(true)
         // Watching for changes instead of polling lets the process sleep between reversals.
         backlight.observeBrightness { [weak self] brightness in
-            guard let self, brightness > 0, !DutyHolder.isOwn(brightness) else { return }
+            guard let self, DutyHolder.isForeign(brightness) else { return }
             queue.async { self.yieldIfOverridden() }
         }
         // App Nap would delay the reversals enough to let the level drift.
@@ -163,7 +167,7 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
 
     private func fadeOut(commit: Bool) {
         // The holder's last write may have been "off" already, and the daemon ignores repeats.
-        backlight.fade(to: DutyHolder.floorBrightnesses[0], milliseconds: Int(UInt16.max), commit: false)
+        backlight.fade(to: DutyHolder.floorBrightnesses[0], milliseconds: DutyHolder.slowestFade, commit: false)
         usleep(50_000)
         backlight.fade(to: 0, milliseconds: 250, commit: commit)
     }

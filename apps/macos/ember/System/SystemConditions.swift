@@ -1,28 +1,20 @@
 import AppKit
 import IOKit.hid
 
-/// Watches the hardware and power state that Ember's pause rules depend on.
 final class SystemConditions {
     private(set) var met: Set<Condition>
 
     private let read: @MainActor () -> Set<Condition>
     private let onChange: () -> Void
-    private var keyboardNotifications: IONotificationPortRef?
-    private var keyboardIterators: [io_iterator_t] = []
 
-    init(read: @escaping @MainActor () -> Set<Condition> = SystemConditions.current, onChange: @escaping () -> Void) {
+    init(read: @escaping @MainActor () -> Set<Condition>, onChange: @escaping () -> Void) {
         self.read = read
         self.onChange = onChange
         met = read()
-        observe(NSApplication.didChangeScreenParametersNotification)
-        observe(.NSProcessInfoPowerStateDidChange)
-        observeKeyboards()
-    }
-
-    private func observe(_ name: Notification.Name) {
-        NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+        for name in [NSApplication.didChangeScreenParametersNotification, .NSProcessInfoPowerStateDidChange] {
+            NotificationCenter.default.observe(name) { [weak self] in self?.refresh() }
         }
+        observeKeyboards()
     }
 
     private func refresh() {
@@ -58,10 +50,9 @@ final class SystemConditions {
 
     private func observeKeyboards() {
         guard let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
-        keyboardNotifications = port
         IONotificationPortSetDispatchQueue(port, .main)
 
-        // Lives as long as the app, like this object.
+        // The port and the iterators are never released: they live as long as the app, like this object.
         let context = Unmanaged.passUnretained(self).toOpaque()
         for event in [kIOFirstMatchNotification, kIOTerminatedNotification] {
             var iterator: io_iterator_t = 0
@@ -73,7 +64,6 @@ final class SystemConditions {
             }, context, &iterator)
             // The notification is armed only once its iterator has been emptied.
             Self.drain(iterator)
-            keyboardIterators.append(iterator)
         }
     }
 

@@ -23,11 +23,7 @@ final class PermissionGuide {
         instructions = .current
         panel = makePanel()
         // Nothing announces a grant or a move of another app's window.
-        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.update() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        timer = Timer.onMain(at: .now + 0.2, every: 0.2) { [weak self] in self?.update() }
         // The timer is too slow to keep up with a window being dragged.
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
             self?.followDrag()

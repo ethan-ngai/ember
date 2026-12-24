@@ -24,7 +24,7 @@ final class IdleMonitor {
     private var timer: Timer?
 
     init(
-        secondsSince: @escaping @MainActor (Input) -> TimeInterval = IdleMonitor.systemSecondsSince,
+        secondsSince: @escaping @MainActor (Input) -> TimeInterval,
         onChange: @escaping (_ isIdle: Bool) -> Void
     ) {
         self.secondsSince = secondsSince
@@ -59,12 +59,10 @@ final class IdleMonitor {
         report(idle >= timeout)
 
         // While in use, look again only when the time could be up. While idle, notice the return promptly.
-        let timer = Timer(timeInterval: isIdle ? 0.15 : max(timeout - idle, 0) + 0.05, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.check() }
-        }
-        timer.tolerance = isIdle ? 0.03 : min(timeout * 0.05, 1)
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        timer = Timer.onMain(
+            at: .now + (isIdle ? 0.15 : max(timeout - idle, 0) + 0.05),
+            tolerance: isIdle ? 0.03 : min(timeout * 0.05, 1)
+        ) { [weak self] in self?.check() }
     }
 
     private func report(_ isIdle: Bool) {

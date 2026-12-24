@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Brightness slider covering off, Ember's range and the macOS range. It catches on a few marked levels.
 struct LevelSlider: View {
     @Binding var level: KeyboardLevel
     let floorDuty: Int

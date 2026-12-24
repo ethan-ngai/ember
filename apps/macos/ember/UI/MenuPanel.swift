@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The menu bar popover.
 struct MenuPanel: View {
     let model: AppModel
     let updater: Updater
@@ -32,7 +31,7 @@ struct MenuPanel: View {
     private var header: some View {
         HStack(spacing: 8) {
             FlameButton(isOn: model.level.isDim) {
-                withAnimation(reduceMotion ? nil : .level) { model.setDimming(!model.level.isDim) }
+                withAnimation(reduceMotion ? nil : .level) { model.toggleDimming() }
             }
             .onHover { isFlameHovered = $0 }
             .disabled(!model.isSupported)
@@ -48,9 +47,7 @@ struct MenuPanel: View {
             Spacer(minLength: 0)
             RoundButton(title: "Settings", symbol: "gearshape.fill") {
                 dismiss()
-                openSettings()
-                // Menu bar apps are never frontmost by themselves.
-                NSApp.activate(ignoringOtherApps: true)
+                openSettings.inFront()
             }
             .keyboardShortcut(",")
             RoundButton(title: "Quit Ember", symbol: "power") { NSApp.terminate(nil) }
@@ -76,23 +73,17 @@ struct MenuPanel: View {
     }
 }
 
-/// Switches dimming.
 private struct FlameButton: View {
     let isOn: Bool
     let action: () -> Void
-    @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
             Image("MenuBarIcon")
                 .renderingMode(.template)
-                .foregroundStyle(isOn ? .white : .detail)
-                .frame(width: 34, height: 34)
-                .background(isOn ? .ember : isHovered ? .hoveredTile : .tile, in: .circle)
-                .contentShape(.circle)
+                .hoverTile(isOn: isOn, width: 34, height: 34, in: .circle)
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
         .accessibilityRepresentation {
             Toggle("Dimming", isOn: Binding(get: { isOn }, set: { _ in action() }))
         }
@@ -103,19 +94,14 @@ private struct RoundButton: View {
     let title: String
     let symbol: String
     let action: () -> Void
-    @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.detail)
-                .frame(width: 26, height: 26)
-                .background(isHovered ? .hoveredTile : .tile, in: .circle)
-                .contentShape(.circle)
+                .hoverTile(width: 26, height: 26, in: .circle)
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
         .help(title)
         .accessibilityLabel(title)
     }

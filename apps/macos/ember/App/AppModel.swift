@@ -12,10 +12,17 @@ final class AppModel {
         case action(HotKeyAction)
     }
 
-    private(set) var settings: EmberSettings
+    private enum Holder {
+        case macOS, ember
+        /// macOS, told to stay dark by a `turnOff` reaction, whatever the level.
+        case forcedOff
+    }
+
+    private(set) var settings: EmberSettings {
+        didSet { save() }
+    }
     /// The condition keeping Ember from its level right now, and what it does instead.
     private(set) var activeReaction: (condition: Condition, reaction: Reaction)?
-    /// The shortcut being recorded.
     private(set) var recording: ShortcutSlot?
     /// The duty Ember is holding; nil while macOS is in charge.
     private(set) var heldDuty: Int?
@@ -37,19 +44,19 @@ final class AppModel {
     @ObservationIgnored private var appearanceObservation: NSKeyValueObservation?
     @ObservationIgnored private var isDisplayAsleep = false
     @ObservationIgnored private var scheduleTimer: Timer?
-    @ObservationIgnored private var isHolding = false {
-        didSet { updateIdleMonitor() }
+    @ObservationIgnored private var holder = Holder.macOS {
+        didSet {
+            if holder != .ember { heldDuty = nil }
+            updateIdleMonitor()
+        }
     }
-    /// Dark because of a `turnOff` reaction, whatever the level.
-    @ObservationIgnored private var isForcedOff = false
     @ObservationIgnored private var savedSettings: EmberSettings?
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
 
     @ObservationIgnored private let readConditions: @MainActor () -> Set<Condition>
     @ObservationIgnored private let secondsSinceInput: @MainActor (IdleMonitor.Input) -> TimeInterval
 
-    /// - Parameters:
-    ///   - readConditions: replaced in tests, like `secondsSinceInput`.
+    /// Tests replace `readConditions` and `secondsSinceInput`.
     init(
         backlight: Result<any KeyboardBacklight, BacklightProblem>,
         store: SettingsStore,
@@ -99,10 +106,9 @@ final class AppModel {
 
     func stop() {
         saveNow()
-        guard isHolding || isForcedOff else { return }
-        engine?.releaseAndWait(to: isForcedOff ? systemTarget : settings.systemBrightness)
-        isHolding = false
-        isForcedOff = false
+        guard holder != .macOS else { return }
+        engine?.releaseAndWait(to: holder == .forcedOff ? systemTarget : settings.systemBrightness)
+        holder = .macOS
     }
 
     private func observeSystem() {
@@ -112,21 +118,13 @@ final class AppModel {
             MainActor.assumeIsolated { self?.applySchedule() }
         }
         let workspace = NSWorkspace.shared.notificationCenter
-        workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) {
-            [weak self] _ in
-            MainActor.assumeIsolated { self?.setDisplayAsleep(true) }
-        }
-        workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) {
-            [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.setDisplayAsleep(false)
-                self?.applySchedule()
-            }
+        workspace.observe(NSWorkspace.screensDidSleepNotification) { [weak self] in self?.setDisplayAsleep(true) }
+        workspace.observe(NSWorkspace.screensDidWakeNotification) { [weak self] in
+            self?.setDisplayAsleep(false)
+            self?.applySchedule()
         }
         for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.applySchedule() }
-            }
+            NotificationCenter.default.observe(name) { [weak self] in self?.applySchedule() }
         }
     }
 
@@ -140,14 +138,14 @@ final class AppModel {
     /// Watching for input costs a little, so do it only while there is light to turn off.
     private func updateIdleMonitor() {
         idleMonitor?.wakesOnlyForTyping = settings.wakesOnlyForTyping
-        idleMonitor?.timeout = isHolding && !isDisplayAsleep ? settings.idleTimeout : nil
+        idleMonitor?.timeout = holder == .ember && !isDisplayAsleep ? settings.idleTimeout : nil
     }
 
     // MARK: - Brightness
 
     private func perform(_ binding: HotKeyBinding) {
         switch binding.action {
-        case .toggle: setDimming(!level.isDim)
+        case .toggle: toggleDimming()
         case .brighter: setLevel(level.stepped(up: true, fine: binding.isFine))
         case .dimmer: setLevel(level.stepped(up: false, fine: binding.isFine))
         }
@@ -169,8 +167,9 @@ final class AppModel {
         if case .dim(let depth) = settings.level { settings.lastDepth = depth }
         settings.level = level
         if case .native(let brightness) = level { settings.systemBrightness = brightness }
-        save()
     }
+
+    func toggleDimming() { setDimming(!level.isDim) }
 
     /// Switches between the last dimmed level and the last macOS one.
     func setDimming(_ isOn: Bool) {
@@ -182,11 +181,10 @@ final class AppModel {
 
     /// Picks up brightness changes made outside Ember. Called when the panel opens.
     func adoptSystemLevel() {
-        guard !level.isDim, !isForcedOff, let brightness = backlight?.brightness else { return }
+        guard !level.isDim, holder != .forcedOff, let brightness = backlight?.brightness else { return }
         // Zero can also mean macOS dimmed an idle keyboard, so do not remember it as the user's choice.
         settings.level = brightness > 0 ? .native(brightness: brightness) : .off
         if brightness > 0 { settings.systemBrightness = brightness }
-        save()
     }
 
     /// For when nobody asked: zero may just be an idle-dimmed keyboard, so it does not replace the saved level.
@@ -208,20 +206,15 @@ final class AppModel {
         activeReaction = met.first { $0.1 == .turnOff } ?? met.first
 
         if activeReaction?.reaction == .turnOff, level != .off {
-            guard !isForcedOff else { return }
-            isForcedOff = true
-            isHolding = false
-            heldDuty = nil
+            guard holder != .forcedOff else { return }
+            holder = .forcedOff
             history.add("Turned the keys off: \(activeReaction?.condition.rawValue ?? "–")")
             engine.release(to: 0)
         } else if case .dim(let depth) = level, activeReaction == nil {
-            isForcedOff = false
-            isHolding = true
+            holder = .ember
             engine.hold(depth: depth)
-        } else if isHolding || isForcedOff || (isNewLevel && !level.isDim) {
-            isForcedOff = false
-            isHolding = false
-            heldDuty = nil
+        } else if holder != .macOS || (isNewLevel && !level.isDim) {
+            holder = .macOS
             history.add("Released to macOS" + (activeReaction.map { ": \($0.condition.rawValue)" } ?? ""))
             engine.release(to: systemTarget)
         }
@@ -231,15 +224,14 @@ final class AppModel {
         switch event {
         case .measuredFloor(let duty):
             store.saveFloorDuty(duty)
+            floorDuty = Int(duty.rounded())
             history.add(String(format: "Measured the macOS floor: %.2f", duty))
-        case .holding(let duty, let floorDuty) where isHolding:
+        case .holding(let duty) where holder == .ember:
             // Not every step of the slider, just that a hold began.
             if heldDuty == nil { history.add("Holding duty \(duty)") }
             heldDuty = duty
-            self.floorDuty = floorDuty
-        case .overridden(let brightness) where isHolding:
-            isHolding = false
-            heldDuty = nil
+        case .overridden(let brightness) where holder == .ember:
+            holder = .macOS
             history.add(String(format: "Overridden from outside at %.4f", brightness))
             record(.native(brightness: brightness))
         case .holding, .overridden:
@@ -252,24 +244,20 @@ final class AppModel {
 
     func setReaction(_ reaction: Reaction?, to condition: Condition) {
         settings.reactions[condition] = reaction
-        save()
         apply()
     }
 
     func setMenuBarIcon(_ icon: MenuBarIcon) {
         settings.menuBarIcon = icon
-        save()
     }
 
     func setIdleTimeout(_ timeout: Double?) {
         settings.idleTimeout = timeout
-        save()
         updateIdleMonitor()
     }
 
     func setWakesOnlyForTyping(_ isOn: Bool) {
         settings.wakesOnlyForTyping = isOn
-        save()
         updateIdleMonitor()
     }
 
@@ -277,7 +265,6 @@ final class AppModel {
         let didChangeLevel = schedule.level != settings.schedule.level
         settings.schedule = schedule
         if didChangeLevel, settings.levelBeforeSchedule != nil { setLevel(schedule.level) }
-        save()
         applySchedule()
     }
 
@@ -287,14 +274,12 @@ final class AppModel {
             settings.hotKeys = settings.hotKeys.filter { !$0.value.isSameCombination(as: hotKey) }
         }
         settings.hotKeys[action] = hotKey
-        save()
         recording = nil
         applyHotKeys()
     }
 
     func setBrightnessKeyModifiers(_ modifiers: Set<ShortcutModifier>) {
         settings.brightnessKeyModifiers = modifiers
-        save()
         recording = nil
         applyHotKeys()
     }
@@ -387,15 +372,10 @@ final class AppModel {
             settings.levelBeforeSchedule = nil
             change(to: previous)
         }
-        save()
 
         scheduleTimer?.invalidate()
         scheduleTimer = settings.schedule.nextBoundary(after: now).map { date in
-            let timer = Timer(fire: date, interval: 0, repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated { self?.applySchedule() }
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            return timer
+            Timer.onMain(at: date) { [weak self] in self?.applySchedule() }
         }
     }
 }

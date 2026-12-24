@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import os
 import ServiceManagement
 
@@ -17,17 +17,24 @@ final class History {
     }
 }
 
+extension Bundle {
+    var version: String { infoDictionary?["CFBundleShortVersionString"] as? String ?? "–" }
+    var build: String { infoDictionary?["CFBundleVersion"] as? String ?? "–" }
+}
+
 extension AppModel {
+    func copyDiagnostics() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(diagnostics, forType: .string)
+    }
+
     /// For bug reports, which are public: nothing in here may identify the user.
     var diagnostics: String {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "–"
-        let build = info?["CFBundleVersion"] as? String ?? "–"
         let reactions = Condition.allCases.compactMap { condition in
             settings.reactions[condition].map { "\(condition.rawValue) → \($0.rawValue)" }
         }
         let rows: [(String, String)] = [
-            ("Ember", "\(version) (\(build))"),
+            ("Ember", "\(Bundle.main.version) (\(Bundle.main.build))"),
             ("macOS", ProcessInfo.processInfo.operatingSystemVersionString),
             ("Mac", SettingsStore.macModel),
             ("Keyboard backlight", problem.map(Self.describe) ?? "Supported"),

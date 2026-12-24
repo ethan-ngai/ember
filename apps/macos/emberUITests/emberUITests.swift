@@ -1,6 +1,5 @@
 import XCTest
 
-/// Launch smoke test for the menu bar app.
 final class emberUITests: XCTestCase {
     @MainActor
     func testAppLaunchesWithoutCrashing() throws {

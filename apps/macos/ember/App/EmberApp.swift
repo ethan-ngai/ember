@@ -22,10 +22,7 @@ struct EmberApp: App {
             }
             // The File menu only exists if something is in it.
             CommandGroup(replacing: .newItem) {
-                Button("Copy Diagnostics") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(delegate.model.diagnostics, forType: .string)
-                }
+                Button("Copy Diagnostics", action: delegate.model.copyDiagnostics)
             }
             // The standard item opens a help book, which Ember does not have.
             CommandGroup(replacing: .help) {
@@ -46,7 +43,7 @@ private struct MenuBarLabel: View {
         Image(nsImage: model.settings.menuBarIcon.menuBarImage(isDimming: isDimming))
             .accessibilityLabel(isDimming ? "Ember, dimming" : "Ember")
             .onAppear {
-                if menu == nil { menu = StatusItemMenu(model: model, updater: updater) { openSettings() } }
+                if menu == nil { menu = StatusItemMenu(model: model, updater: updater, openSettings: openSettings) }
             }
     }
 }

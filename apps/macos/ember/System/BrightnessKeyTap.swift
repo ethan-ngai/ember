@@ -139,9 +139,9 @@ struct BrightnessKeyPress: Equatable {
         let isUp: Bool
         switch type {
         case .keyDown, .keyUp:
-            switch event.getIntegerValueField(.keyboardEventKeycode) {
-            case 113, 144: isUp = true
-            case 107, 145: isUp = false
+            switch UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode)) {
+            case HotKey.brightnessUpKeyCode, 144: isUp = true
+            case HotKey.brightnessDownKeyCode, 145: isUp = false
             default: return nil
             }
             isDown = type == .keyDown

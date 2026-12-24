@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Categories on the left, the chosen one's settings on the right.
 struct SettingsView: View {
     private enum Category: String, CaseIterable, Identifiable {
         case general, shortcuts, automation
@@ -50,7 +49,6 @@ struct SettingsView: View {
     }
 }
 
-/// A setting's name, an optional explanation and its control.
 private struct SettingRow<Control: View>: View {
     let title: String
     var detail: String?
@@ -74,7 +72,35 @@ private struct SettingRow<Control: View>: View {
     }
 }
 
+private struct SwitchRow: View {
+    let title: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        SettingRow(title: title) {
+            Toggle(title, isOn: $isOn)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+        }
+    }
+}
+
+extension OpenSettingsAction {
+    /// Menu bar apps are never frontmost by themselves.
+    func inFront() {
+        self()
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
 private extension View {
+    /// Runs `action` when Ember comes to the front: the user may be back from System Settings.
+    func onAppActivation(perform action: @escaping () -> Void) -> some View {
+        onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            action()
+        }
+    }
+
     /// Out of reach until a permission is granted. `disabled` alone neither fades custom controls nor stops
     /// them reacting to the pointer.
     func locked(_ isLocked: Bool) -> some View {
@@ -93,19 +119,15 @@ struct GeneralSettings: View {
 
     private var version: String {
         if let version = updater.availableVersion { return "Ember \(version) is available" }
-        return "Ember \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")"
+        return "Ember \(Bundle.main.version)"
     }
 
     var body: some View {
         Form {
             Section {
-                SettingRow(title: "Open at login") {
-                    Toggle("Open at login", isOn: Binding(
-                        get: { model.launchesAtLogin }, set: model.setLaunchesAtLogin
-                    ))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                }
+                SwitchRow(title: "Open at login", isOn: Binding(
+                    get: { model.launchesAtLogin }, set: model.setLaunchesAtLogin
+                ))
                 SettingRow(title: "Menu bar icon") {
                     TilePicker(
                         options: MenuBarIcon.allCases.map { .init(value: $0, name: $0.title, label: Text($0.image)) },
@@ -133,13 +155,9 @@ struct GeneralSettings: View {
                     .fixedSize()
                 }
                 if model.settings.idleTimeout != nil {
-                    SettingRow(title: "Wake only when typing") {
-                        Toggle("Wake only when typing", isOn: Binding(
-                            get: { model.settings.wakesOnlyForTyping }, set: model.setWakesOnlyForTyping
-                        ))
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                    }
+                    SwitchRow(title: "Wake only when typing", isOn: Binding(
+                        get: { model.settings.wakesOnlyForTyping }, set: model.setWakesOnlyForTyping
+                    ))
                 }
             }
             Section {
@@ -147,27 +165,20 @@ struct GeneralSettings: View {
                     Button(updater.availableVersion == nil ? "Check for Updates…" : "Update…", action: updater.check)
                         .disabled(!updater.isEnabled)
                 }
-                SettingRow(title: "Check for updates automatically") {
-                    Toggle("Check for updates automatically", isOn: Binding(
-                        get: { updater.checksAutomatically }, set: updater.setChecksAutomatically
-                    ))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .disabled(!updater.isEnabled)
-                }
+                SwitchRow(title: "Check for updates automatically", isOn: Binding(
+                    get: { updater.checksAutomatically }, set: updater.setChecksAutomatically
+                ))
+                .disabled(!updater.isEnabled)
                 SettingRow(title: "Diagnostics", detail: "Technical details for a bug report.") {
                     Button(didCopy ? "Copied" : "Copy") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(model.diagnostics, forType: .string)
+                        model.copyDiagnostics()
                         didCopy = true
                     }
                 }
             }
         }
         .onAppear(perform: model.refreshLaunchesAtLogin)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            model.refreshLaunchesAtLogin()
-        }
+        .onAppActivation(perform: model.refreshLaunchesAtLogin)
         .task(id: didCopy) {
             guard didCopy, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
             didCopy = false
@@ -229,9 +240,7 @@ struct ShortcutSettings: View {
                 fineSteps((model.settings.hotKeys[.brighter] ?? model.settings.hotKeys[.dimmer])?.modifiers ?? [])
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            model.applyHotKeys()
-        }
+        .onAppActivation(perform: model.applyHotKeys)
     }
 
     private func isRecording(_ slot: AppModel.ShortcutSlot) -> Binding<Bool> {

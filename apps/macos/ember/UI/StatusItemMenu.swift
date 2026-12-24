@@ -5,10 +5,10 @@ import SwiftUI
 final class StatusItemMenu {
     private let model: AppModel
     private let updater: Updater
-    private let openSettings: () -> Void
+    private let openSettings: OpenSettingsAction
     private var monitor: Any?
 
-    init(model: AppModel, updater: Updater, openSettings: @escaping () -> Void) {
+    init(model: AppModel, updater: Updater, openSettings: OpenSettingsAction) {
         self.model = model
         self.updater = updater
         self.openSettings = openSettings
@@ -50,13 +50,9 @@ final class StatusItemMenu {
         return item
     }
 
-    @objc private func toggleDimming() { model.setDimming(!model.level.isDim) }
+    @objc private func toggleDimming() { model.toggleDimming() }
 
-    @objc private func showSettings() {
-        openSettings()
-        // Menu bar apps are never frontmost by themselves.
-        NSApp.activate(ignoringOtherApps: true)
-    }
+    @objc private func showSettings() { openSettings.inFront() }
 
     @objc private func checkForUpdates() { updater.check() }
 

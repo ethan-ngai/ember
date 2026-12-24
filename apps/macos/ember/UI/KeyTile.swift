@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// One key of a shortcut, drawn as a keycap.
 struct KeyTile: View {
     private let content: Text
 
@@ -64,34 +63,17 @@ struct TilePicker<Value: Hashable>: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(options, id: \.value) { option in
-                Tile(option: option, isSelected: isSelected(option.value)) { onTap(option.value) }
+                let isSelected = isSelected(option.value)
+                Button { onTap(option.value) } label: {
+                    option.label
+                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .hoverTile(isOn: isSelected, width: 32, height: 24, in: .rect(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .help(option.name)
+                .accessibilityLabel(option.name)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
-        }
-    }
-
-    private struct Tile: View {
-        let option: Option
-        let isSelected: Bool
-        let action: () -> Void
-        @State private var isHovered = false
-
-        var body: some View {
-            Button(action: action) {
-                option.label
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .foregroundStyle(isSelected ? .white : .detail)
-                    .frame(width: 32, height: 24)
-                    .background(
-                        isSelected ? .ember : isHovered ? .hoveredTile : .tile,
-                        in: .rect(cornerRadius: 6)
-                    )
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .onHover { isHovered = $0 }
-            .help(option.name)
-            .accessibilityLabel(option.name)
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
     }
 }

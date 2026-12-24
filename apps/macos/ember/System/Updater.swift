@@ -2,7 +2,6 @@ import Foundation
 import Observation
 import Sparkle
 
-/// Finds and installs new versions. Homebrew users can use `brew upgrade` as well.
 @Observable
 final class Updater: NSObject {
     /// Found by a scheduled check, and not installed yet.
@@ -11,7 +10,7 @@ final class Updater: NSObject {
 
     /// Off in builds from Xcode, which the latest release would replace: only `scripts/release.sh` sets a real
     /// build number.
-    let isEnabled = Bundle.main.infoDictionary?["CFBundleVersion"] as? String != "1"
+    let isEnabled = Bundle.main.build != "1"
 
     @ObservationIgnored private lazy var controller = SPUStandardUpdaterController(
         startingUpdater: false, updaterDelegate: nil, userDriverDelegate: self

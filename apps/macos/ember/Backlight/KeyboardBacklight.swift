@@ -21,7 +21,6 @@ nonisolated protocol KeyboardBacklight {
     func observeBrightness(_ handler: (@Sendable (Double) -> Void)?)
 }
 
-/// Why Ember cannot control the keyboard on this Mac.
 nonisolated enum BacklightProblem: Error, Equatable {
     case noBacklitKeyboard
     /// CoreBrightness is not what Ember was written for, most likely because of a macOS update.

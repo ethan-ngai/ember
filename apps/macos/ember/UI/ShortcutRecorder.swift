@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import SwiftUI
 
 /// Shows a global shortcut as key tiles; click it to press a new one.
@@ -103,9 +104,9 @@ private struct RecorderButton<Label: View>: View {
     private func listen() {
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
             let isPlainKey = event.type == .keyDown && Set(event.modifierFlags).isEmpty
-            switch event.keyCode {
-            case 53 where isPlainKey: isRecording = false // Esc
-            case 51 where isPlainKey: onClear() // Delete
+            switch Int(event.keyCode) {
+            case kVK_Escape where isPlainKey: isRecording = false
+            case kVK_Delete where isPlainKey: onClear()
             default: onEvent(event)
             }
             return event.type == .keyDown ? nil : event

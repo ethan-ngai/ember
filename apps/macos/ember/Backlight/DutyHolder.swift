@@ -46,7 +46,8 @@ nonisolated struct DutyHolder {
     }
 
     private static let frame = 1.0 / 60
-    private static let slowest = Int(UInt16.max)
+    /// Milliseconds.
+    static let slowestFade = Int(UInt16.max)
     /// Part of the tick a hold leaves unused, split between its two edges.
     private static let margin = 0.6
     /// Fewest frames between writes, so the daemon never coalesces two of them.
@@ -99,7 +100,7 @@ nonisolated struct DutyHolder {
     mutating func tick(now: TimeInterval) -> Outcome {
         let isStepping = now >= nextStep
         // Mid-move the register trails the model by a frame, so only judge it once the move has landed.
-        if let fade, isStepping || fade.milliseconds == Self.slowest {
+        if let fade, isStepping || fade.milliseconds == Self.slowestFade {
             position = fade.position(at: now)
             if let duty = backlight.duty {
                 let error = abs(Double(duty) - position)
@@ -107,8 +108,7 @@ nonisolated struct DutyHolder {
                     if let outcome = recover(duty: duty, now: now) { return outcome }
                 } else {
                     failures = 0
-                    let measured = min(max(position, Double(duty) - 0.5), Double(duty) + 0.5)
-                    position = measured
+                    position = min(max(position, Double(duty) - 0.5), Double(duty) + 0.5)
                 }
             }
         }
@@ -120,16 +120,17 @@ nonisolated struct DutyHolder {
     /// Call when the daemon reports a brightness other than the ones the holder writes.
     /// - Returns: the brightness to yield to, if someone chose it.
     func overridingBrightness(now: TimeInterval) -> Double? {
-        // Brightness reads 0 whenever the daemon blanks the keyboard, so 0 never proves a user's choice.
-        // Around a wake-up the daemon may also apply its own ambient level, which the holder takes back.
+        // Around a wake-up the daemon may apply its own ambient level, which the holder takes back.
         guard failures == 0, now >= settledAt, let brightness = backlight.brightness,
-              brightness > 0, !Self.isOwn(brightness)
+              Self.isForeign(brightness)
         else { return nil }
         return brightness
     }
 
-    static func isOwn(_ brightness: Double) -> Bool {
-        floorBrightnesses.contains { abs($0 - brightness) < 0.0001 }
+    /// Whether something other than the holder must have set it. Never 0, which the daemon also reports
+    /// whenever it blanks the keyboard.
+    static func isForeign(_ brightness: Double) -> Bool {
+        brightness > 0 && !floorBrightnesses.contains { abs($0 - brightness) < 0.0001 }
     }
 
     /// Fades to the dimmest brightness macOS holds by itself and finds its duty to about 0.05 ticks. It
@@ -175,11 +176,11 @@ nonisolated struct DutyHolder {
             let upperMargin = min(max(Self.margin * upShare, 0.2), Self.margin - 0.2)
             let edge = Double(target) + (direction == .up ? 0.5 - upperMargin : Self.margin - upperMargin - 0.5)
             let remaining = direction == .up ? edge - position : position - edge
-            start(direction, milliseconds: Self.slowest, now: now)
+            start(direction, milliseconds: Self.slowestFade, now: now)
             land(afterFrames: remaining / (fade?.speed ?? 1))
         } else if distance < 0, fade?.direction == .down {
             // Off is the only downward target, and the daemon drops repeats; put an upward write between.
-            start(.up, milliseconds: Self.slowest, now: now)
+            start(.up, milliseconds: Self.slowestFade, now: now)
             nextStep = now + 1.5 * Self.frame
         } else {
             // Eyes judge ratios, so a large change halves or doubles the duty in equal times. A single
@@ -192,7 +193,7 @@ nonisolated struct DutyHolder {
 
             let span = direction == .up ? floorDuty - position : position
             let duration = frames * Self.frame * 1000 * span / abs(waypoint - position)
-            start(direction, milliseconds: min(Int(duration.rounded()), Self.slowest - 1), now: now)
+            start(direction, milliseconds: min(Int(duration.rounded()), Self.slowestFade - 1), now: now)
             land(afterFrames: frames)
         }
     }
@@ -244,5 +245,4 @@ nonisolated struct DutyHolder {
         nextStep = now + backoff
         return .wake(at: nextStep)
     }
-
 }
