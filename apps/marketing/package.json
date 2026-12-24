@@ -19,7 +19,7 @@
     "@astrojs/check": "^0.9.12",
     "@types/bun": "^1.5.0",
     "sharp": "^0.35.6",
-    "typescript": "6",
+    "typescript": "7",
     "vite": "^8.4.5"
   }
 }
