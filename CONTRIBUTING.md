@@ -83,7 +83,7 @@ Installed copies update themselves with [Sparkle](https://sparkle-project.org), 
 
 `scripts/dmg` has the window of the disk image: `background.swift` draws its background and `settings.py` places the icons.
 
-`scripts/release.sh --dry-run` tests everything that takes no secrets, as CI does on every push. If GitHub Actions is down, `scripts/release.sh --draft` and `scripts/publish.sh 1.1` do the same from a Mac that has the certificate, the update key and notarization credentials (`xcrun notarytool store-credentials ember`).
+`scripts/release.sh --dry-run` tests everything that takes no secrets, as CI does when something in `apps/macos` changes. If GitHub Actions is down, `scripts/release.sh --draft` and `scripts/publish.sh 1.1` do the same from a Mac that has the certificate, the update key and notarization credentials (`xcrun notarytool store-credentials ember`).
 
 The secrets, for replacing one:
 
