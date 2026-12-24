@@ -2,6 +2,10 @@
 
 What is new for users in each version. `apps/macos/scripts/release.sh` shows a version's section in the update window and on its GitHub release.
 
+## 1.0.1
+
+- A clearer window for installing Ember from the disk image. The app itself is unchanged.
+
 ## 1.0
 
 The first release of Ember.
