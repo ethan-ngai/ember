@@ -32,6 +32,7 @@ final class AppModel {
     @ObservationIgnored private var conditions: SystemConditions?
     @ObservationIgnored private var keyTap: BrightnessKeyTap?
     @ObservationIgnored private var hotKeys: HotKeyCenter?
+    @ObservationIgnored private var permissionGuide: PermissionGuide?
     @ObservationIgnored private var idleMonitor: IdleMonitor?
     @ObservationIgnored private var appearanceObservation: NSKeyValueObservation?
     @ObservationIgnored private var isDisplayAsleep = false
@@ -44,7 +45,19 @@ final class AppModel {
     @ObservationIgnored private var savedSettings: EmberSettings?
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
 
-    init(backlight: Result<SystemKeyboardBacklight, BacklightProblem>, store: SettingsStore) {
+    @ObservationIgnored private let readConditions: @MainActor () -> Set<Condition>
+    @ObservationIgnored private let secondsSinceInput: @MainActor (IdleMonitor.Input) -> TimeInterval
+
+    /// - Parameters:
+    ///   - readConditions: replaced in tests, like `secondsSinceInput`.
+    init(
+        backlight: Result<any KeyboardBacklight, BacklightProblem>,
+        store: SettingsStore,
+        readConditions: @escaping @MainActor () -> Set<Condition> = SystemConditions.current,
+        secondsSinceInput: @escaping @MainActor (IdleMonitor.Input) -> TimeInterval = IdleMonitor.systemSecondsSince
+    ) {
+        self.readConditions = readConditions
+        self.secondsSinceInput = secondsSinceInput
         switch backlight {
         case .success(let found): (self.backlight, problem) = (found, nil)
         case .failure(let reason): (self.backlight, problem) = (nil, reason)
@@ -67,15 +80,19 @@ final class AppModel {
         engine = DimmingEngine(backlight: backlight, floorDuty: knownFloor) { [weak self] event in
             DispatchQueue.main.async { self?.handle(event) }
         }
-        conditions = SystemConditions { [weak self] in self?.apply() }
+        conditions = SystemConditions(read: readConditions) { [weak self] in
+            self?.adoptLitSystemLevel()
+            self?.apply()
+        }
         keyTap = BrightnessKeyTap { [weak self] in self?.perform($0) }
         hotKeys = HotKeyCenter { [weak self] in self?.perform($0) }
         applyHotKeys()
-        idleMonitor = IdleMonitor { [weak self] isIdle in self?.engine?.setDark(isIdle, because: .idle) }
+        idleMonitor = IdleMonitor(secondsSince: secondsSinceInput) { [weak self] isIdle in
+            self?.engine?.setDark(isIdle, because: .idle)
+        }
         observeSystem()
 
-        // At login the keyboard may just be idle-dimmed, which also reads as zero; keep the saved level then.
-        if let brightness = backlight.brightness, brightness > 0 { adoptSystemLevel() }
+        adoptLitSystemLevel()
         applySchedule()
         apply()
     }
@@ -122,6 +139,7 @@ final class AppModel {
 
     /// Watching for input costs a little, so do it only while there is light to turn off.
     private func updateIdleMonitor() {
+        idleMonitor?.wakesOnlyForTyping = settings.wakesOnlyForTyping
         idleMonitor?.timeout = isHolding && !isDisplayAsleep ? settings.idleTimeout : nil
     }
 
@@ -135,7 +153,13 @@ final class AppModel {
         }
     }
 
+    /// The user's choice, so idle keys light up to show it.
     func setLevel(_ level: KeyboardLevel) {
+        idleMonitor?.wake()
+        change(to: level)
+    }
+
+    private func change(to level: KeyboardLevel) {
         guard level != settings.level else { return }
         record(level)
         apply(isNewLevel: true)
@@ -165,6 +189,11 @@ final class AppModel {
         save()
     }
 
+    /// For when nobody asked: zero may just be an idle-dimmed keyboard, so it does not replace the saved level.
+    private func adoptLitSystemLevel() {
+        if let brightness = backlight?.brightness, brightness > 0 { adoptSystemLevel() }
+    }
+
     /// What macOS should show when Ember is not holding.
     private var systemTarget: Double {
         level == .off ? 0 : settings.systemBrightness
@@ -174,7 +203,7 @@ final class AppModel {
     private func apply(isNewLevel: Bool = false) {
         guard let engine, let conditions else { return }
         let met = Condition.allCases.compactMap { condition in
-            settings.reactions[condition].flatMap { conditions.isMet(condition) ? (condition, $0) : nil }
+            settings.reactions[condition].flatMap { conditions.met.contains(condition) ? (condition, $0) : nil }
         }
         activeReaction = met.first { $0.1 == .turnOff } ?? met.first
 
@@ -238,6 +267,12 @@ final class AppModel {
         updateIdleMonitor()
     }
 
+    func setWakesOnlyForTyping(_ isOn: Bool) {
+        settings.wakesOnlyForTyping = isOn
+        save()
+        updateIdleMonitor()
+    }
+
     func setSchedule(_ schedule: Schedule) {
         let didChangeLevel = schedule.level != settings.schedule.level
         settings.schedule = schedule
@@ -284,6 +319,16 @@ final class AppModel {
         } else {
             keyTap?.onRecord = nil
         }
+    }
+
+    /// Opens System Settings and helps there until the brightness keys may be used.
+    func requestBrightnessKeys() {
+        let guide = permissionGuide ?? PermissionGuide { [weak self] in
+            self?.applyHotKeys()
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        permissionGuide = guide
+        guide.start()
     }
 
     func setLaunchesAtLogin(_ enabled: Bool) {
@@ -335,11 +380,12 @@ final class AppModel {
         let isDarkMode = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let isInside = settings.schedule.isActive(at: now, isDarkMode: isDarkMode)
         if isInside, settings.levelBeforeSchedule == nil {
+            adoptLitSystemLevel()
             settings.levelBeforeSchedule = level
-            setLevel(settings.schedule.level)
+            change(to: settings.schedule.level)
         } else if !isInside, let previous = settings.levelBeforeSchedule {
             settings.levelBeforeSchedule = nil
-            setLevel(previous)
+            change(to: previous)
         }
         save()
 

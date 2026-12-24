@@ -70,7 +70,10 @@ private extension MenuBarIcon {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Unit tests are hosted by the app; they must not drive the developer's keyboard.
     let model = NSClassFromString("XCTestCase") == nil
-        ? AppModel(backlight: Result(catching: SystemKeyboardBacklight.init), store: SettingsStore(defaults: .standard))
+        ? AppModel(
+            backlight: Result { () throws(BacklightProblem) in try SystemKeyboardBacklight() },
+            store: SettingsStore(defaults: .standard)
+        )
         : AppModel(backlight: .failure(.noBacklitKeyboard), store: SettingsStore(defaults: UserDefaults()))
 
     let updater = Updater()

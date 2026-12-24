@@ -159,6 +159,7 @@ struct HotKeyBindingTests {
     }
 
     @Test func finerStepsLeaveTheDisplaysOwnOnesAlone() {
+        #expect(EmberSettings().brightnessKeyModifiers.fineModifier == .shift)
         #expect(Set<ShortcutModifier>([.shift]).fineModifier == .control)
         #expect(Set<ShortcutModifier>([.option]).fineModifier == .control)
         #expect(Set<ShortcutModifier>([.control]).fineModifier == .shift)

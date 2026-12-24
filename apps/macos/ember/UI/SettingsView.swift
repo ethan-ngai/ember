@@ -74,6 +74,14 @@ private struct SettingRow<Control: View>: View {
     }
 }
 
+private extension View {
+    /// Out of reach until a permission is granted. `disabled` alone neither fades custom controls nor stops
+    /// them reacting to the pointer.
+    func locked(_ isLocked: Bool) -> some View {
+        disabled(isLocked).allowsHitTesting(!isLocked).opacity(isLocked ? 0.4 : 1)
+    }
+}
+
 // MARK: - General
 
 struct GeneralSettings: View {
@@ -104,7 +112,9 @@ struct GeneralSettings: View {
             Section {
                 SettingRow(
                     title: "Turn off when idle",
-                    detail: "Dimmed keys go dark until you type or move the pointer."
+                    detail: model.settings.wakesOnlyForTyping
+                        ? "Dimmed keys go dark until you type."
+                        : "Dimmed keys go dark until you type or move the pointer."
                 ) {
                     Picker("Turn off when idle", selection: Binding(
                         get: { model.settings.idleTimeout }, set: model.setIdleTimeout
@@ -116,6 +126,15 @@ struct GeneralSettings: View {
                         }
                     }
                     .fixedSize()
+                }
+                if model.settings.idleTimeout != nil {
+                    SettingRow(title: "Wake only when typing") {
+                        Toggle("Wake only when typing", isOn: Binding(
+                            get: { model.settings.wakesOnlyForTyping }, set: model.setWakesOnlyForTyping
+                        ))
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                    }
                 }
             }
             Section {
@@ -154,8 +173,17 @@ struct ShortcutSettings: View {
 
     var body: some View {
         let modifiers = model.settings.brightnessKeyModifiers
+        let isLocked = !model.canUseBrightnessKeys
         Form {
             Section {
+                if isLocked {
+                    SettingRow(
+                        title: "Allow Ember to use the brightness keys",
+                        detail: "macOS calls this \(BrightnessKeyTap.permissionName). Ember only uses it for these keys."
+                    ) {
+                        Button("Allow…", action: model.requestBrightnessKeys)
+                    }
+                }
                 SettingRow(title: "Brightness keys") {
                     HStack(spacing: 6) {
                         ModifierRecorder(
@@ -172,13 +200,9 @@ struct ShortcutSettings: View {
                         }
                     }
                 }
-                if !modifiers.isEmpty, !model.canUseBrightnessKeys {
-                    SettingRow(title: "Needs permission", detail: "Accessibility access lets Ember notice these keys.") {
-                        Button("Allow…", action: BrightnessKeyTap.requestPermission)
-                    }
-                }
+                .locked(isLocked)
             } footer: {
-                fineSteps(modifiers)
+                fineSteps(modifiers).locked(isLocked)
             }
             Section {
                 ForEach(HotKeyAction.allCases) { action in

@@ -7,6 +7,7 @@ What is new for users in each version. `apps/macos/scripts/release.sh` shows a v
 The first release of Ember.
 
 - Dim the keyboard backlight below the macOS minimum, without flicker, from the menu bar.
-- Hold ⇧ and press the brightness keys to adjust the keyboard, or record your own shortcuts.
+- Hold ⌘ and press the brightness keys to adjust the keyboard, or record your own shortcuts.
 - Dim automatically at set times or in Dark Mode.
-- Turn the keys off when you are idle, and pause for an external keyboard, an external display or Low Power Mode.
+- Turn the keys off when you are idle, until you type or move the pointer, or only until you type.
+- Pause or turn the keys off for an external keyboard, an external display or Low Power Mode.

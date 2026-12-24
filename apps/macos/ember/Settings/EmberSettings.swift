@@ -14,9 +14,11 @@ nonisolated struct EmberSettings: Equatable {
     var menuBarIcon = MenuBarIcon.flame
     /// Seconds without input before the keys go dark; nil keeps them lit.
     var idleTimeout: Double?
+    /// Keeps idle keys dark while only the pointer is used.
+    var wakesOnlyForTyping = false
 
     /// Held with the display brightness keys to change the keyboard instead; empty leaves those keys alone.
-    var brightnessKeyModifiers: Set<ShortcutModifier> = [.shift]
+    var brightnessKeyModifiers: Set<ShortcutModifier> = [.command]
     /// The user's own shortcuts, which work alongside the brightness keys.
     var hotKeys: [HotKeyAction: HotKey] = [:]
     var schedule = Schedule()
@@ -38,6 +40,7 @@ nonisolated extension EmberSettings: Codable {
         read(.levelBeforeSchedule, &levelBeforeSchedule)
         read(.menuBarIcon, &menuBarIcon)
         read(.idleTimeout, &idleTimeout)
+        read(.wakesOnlyForTyping, &wakesOnlyForTyping)
         read(.brightnessKeyModifiers, &brightnessKeyModifiers)
         read(.hotKeys, &hotKeys)
         read(.schedule, &schedule)

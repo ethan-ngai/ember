@@ -3,28 +3,20 @@ import IOKit.hid
 
 /// Watches the hardware and power state that Ember's pause rules depend on.
 final class SystemConditions {
-    private(set) var hasExternalKeyboard = false
-    private(set) var hasExternalDisplay = false
-    private(set) var isLowPowerMode = false
+    private(set) var met: Set<Condition>
 
+    private let read: @MainActor () -> Set<Condition>
     private let onChange: () -> Void
     private var keyboardNotifications: IONotificationPortRef?
     private var keyboardIterators: [io_iterator_t] = []
 
-    init(onChange: @escaping () -> Void) {
+    init(read: @escaping @MainActor () -> Set<Condition> = SystemConditions.current, onChange: @escaping () -> Void) {
+        self.read = read
         self.onChange = onChange
+        met = read()
         observe(NSApplication.didChangeScreenParametersNotification)
         observe(.NSProcessInfoPowerStateDidChange)
         observeKeyboards()
-        read()
-    }
-
-    func isMet(_ condition: Condition) -> Bool {
-        switch condition {
-        case .externalKeyboard: hasExternalKeyboard
-        case .externalDisplay: hasExternalDisplay
-        case .lowPowerMode: isLowPowerMode
-        }
     }
 
     private func observe(_ name: Notification.Name) {
@@ -34,18 +26,22 @@ final class SystemConditions {
     }
 
     private func refresh() {
-        let old = (hasExternalKeyboard, hasExternalDisplay, isLowPowerMode)
-        read()
-        if old != (hasExternalKeyboard, hasExternalDisplay, isLowPowerMode) { onChange() }
+        let new = read()
+        guard new != met else { return }
+        met = new
+        onChange()
     }
 
-    private func read() {
-        hasExternalKeyboard = Self.findExternalKeyboard()
-        isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
-        hasExternalDisplay = NSScreen.screens.contains { screen in
+    static func current() -> Set<Condition> {
+        var met: Set<Condition> = []
+        if findExternalKeyboard() { met.insert(.externalKeyboard) }
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { met.insert(.lowPowerMode) }
+        let hasExternalDisplay = NSScreen.screens.contains { screen in
             let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
             return id.map { CGDisplayIsBuiltin($0) == 0 } ?? false
         }
+        if hasExternalDisplay { met.insert(.externalDisplay) }
+        return met
     }
 
     // MARK: - Keyboards

@@ -3,8 +3,9 @@ import AppKit
 /// Catches the display brightness keys when they are part of a shortcut.
 ///
 /// macOS and other apps act on these keys before ordinary global shortcuts get to see them, so this has to
-/// intercept them at the source, which takes the Accessibility permission. To stay out of the way of typing,
-/// it does that only while the modifiers of such a shortcut are held down.
+/// intercept them at the source, which takes the Accessibility permission. Input Monitoring only allows
+/// watching, so the display would change along with the keyboard. To stay out of the way of typing, it
+/// intercepts only while the modifiers of such a shortcut are held down.
 final class BrightnessKeyTap {
     var bindings: [HotKeyBinding] = [] { didSet { update() } }
     /// Set while a shortcut is being recorded; gets any brightness key pressed with a modifier.
@@ -19,12 +20,21 @@ final class BrightnessKeyTap {
         self.onPress = onPress
     }
 
-    static var isPermitted: Bool { AXIsProcessTrusted() }
+    /// Whether Ember may intercept keys. Access to only some apps, new in macOS 27.3, is not enough for that,
+    /// but `AXIsProcessTrusted` accepts it.
+    static var isPermitted: Bool {
+        guard #available(macOS 27.3, *) else { return AXIsProcessTrusted() }
+        return AXIsProcessTrustedWithOptions(
+            [kAXTrustedCheckOptionTargetBundleIdentifier: kAXTrustedCheckTargetAllApplications] as CFDictionary
+        )
+    }
 
-    /// The system prompt appears only once per app; the settings pane is how to grant access after that.
-    static func requestPermission() {
-        // The value of `kAXTrustedCheckOptionPrompt`, which Swift 6 rejects as a mutable global.
-        AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+    /// What System Settings calls the permission.
+    static var permissionName: String {
+        if #available(macOS 27.3, *) { "System & App Protection Override" } else { "Accessibility" }
+    }
+
+    static func openPermissionSettings() {
         let pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
         if let url = URL(string: pane) { NSWorkspace.shared.open(url) }
     }

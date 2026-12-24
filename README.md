@@ -13,9 +13,9 @@ In a dark room, even the lowest keyboard brightness can feel too bright. Ember i
 ## What you get
 
 - **One slider.** Go from off to full brightness, including the levels below the macOS minimum.
-- **Keyboard shortcuts.** Hold Shift and press a display brightness key to adjust the keyboard. You can also record your own shortcuts.
+- **Keyboard shortcuts.** Hold Command and press a display brightness key to adjust the keyboard. You can also record your own shortcuts.
 - **Automatic dimming.** Pick a brightness for Dark Mode or set a schedule.
-- **Idle timer.** Choose how long the keys stay lit after you stop typing or moving the pointer.
+- **Idle timer.** Choose how long the keys stay lit after you stop typing or moving the pointer, and whether the pointer alone lights them again.
 - **Exceptions.** Pause dimming or turn the keys off while an external keyboard or display is connected or while Low Power Mode is on.
 - **Control Center.** Ember steps aside when you adjust keyboard brightness there. When you quit Ember, it restores your previous brightness.
 - **Update checks.** Turn off automatic checks in Settings > General.
@@ -32,7 +32,7 @@ brew install --cask ethan-ngai/tap/ember
 
 Or download [Ember.dmg](https://github.com/ethan-ngai/ember/releases/latest/download/Ember.dmg), open it and drag Ember into Applications.
 
-Open Ember and click its menu bar icon to set the brightness. Only shortcuts that use the display brightness keys need Accessibility access.
+Open Ember and click its menu bar icon to set the brightness. Only shortcuts that use the display brightness keys need Accessibility access, which macOS 27.3 and later call System & App Protection Override. Ember uses it to catch those keys before they change the display.
 
 ## How it works
 

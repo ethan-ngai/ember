@@ -52,7 +52,7 @@ export const copy = {
   },
   shortcuts: {
     title: 'Adjust the backlight as you type.',
-    text: 'Hold Shift and press a brightness key. Add Control for finer steps, or record your own shortcuts.',
+    text: 'Hold Command and press a brightness key. Add Shift for finer steps, or record your own shortcuts.',
     note: 'Brightness keys require Accessibility access.',
     dimmer: 'Dimmer',
     brighter: 'Brighter',

@@ -40,7 +40,9 @@ extension AppModel {
             ("Active exception", activeReaction.map { "\($0.condition.rawValue) → \($0.reaction.rawValue)" } ?? "None"),
             ("Exceptions", reactions.isEmpty ? "None" : reactions.joined(separator: ", ")),
             ("Schedule", settings.schedule.trigger.rawValue + (isScheduleActive ? " (active)" : "")),
-            ("Off when idle", settings.idleTimeout.map { "\(Int($0)) s" } ?? "Never"),
+            ("Off when idle", settings.idleTimeout.map {
+                "\(Int($0)) s" + (settings.wakesOnlyForTyping ? ", until typing" : "")
+            } ?? "Never"),
             ("Brightness keys", settings.brightnessKeyModifiers.isEmpty
                 ? "Off" : BrightnessKeyTap.isPermitted ? "On" : "No Accessibility access"),
             ("Custom shortcuts", "\(settings.hotKeys.count)"),

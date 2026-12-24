@@ -86,7 +86,7 @@ private struct RecorderButton<Label: View>: View {
                 }
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(BareButtonStyle())
             .help(isRecording ? "Esc cancels, Delete removes" : "Click to change")
         }
         .onHover { isHovered = $0 }
@@ -116,4 +116,9 @@ private struct RecorderButton<Label: View>: View {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
     }
+}
+
+/// `plain` fades disabled buttons, on top of the fade of the row they are in.
+private struct BareButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
