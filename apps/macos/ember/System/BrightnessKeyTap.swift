@@ -34,6 +34,21 @@ final class BrightnessKeyTap {
         if #available(macOS 27.3, *) { "System & App Protection Override" } else { "Accessibility" }
     }
 
+    /// Whether the user chose single apps for Ember to control, new in macOS 27.3, which does not cover the keyboard.
+    static var isLimited: Bool { !isPermitted && AXIsProcessTrusted() }
+
+    /// Makes macOS remember that Ember wants the permission. Since macOS 27.3 it no longer asks the user, except for
+    /// apps with an entitlement from Apple, but offers Ember by name under the list's add button.
+    static func requestPermission() {
+        // Being turned down is what counts, and unlike checking for the permission, it does so every time.
+        let attempt = CGEvent.tapCreate(
+            tap: .cghidEventTap, place: .headInsertEventTap, options: .defaultTap,
+            eventsOfInterest: 1 << CGEventType.keyDown.rawValue,
+            callback: { _, _, event, _ in Unmanaged.passUnretained(event) }, userInfo: nil
+        )
+        if let attempt { CFMachPortInvalidate(attempt) }
+    }
+
     static func openPermissionSettings() {
         let pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
         if let url = URL(string: pane) { NSWorkspace.shared.open(url) }
