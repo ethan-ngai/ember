@@ -102,11 +102,14 @@ if [[ $mode != --dry-run ]]; then
   xcrun stapler staple -q "$app"
 fi
 
-mkdir "$out/image"
-ditto "$app" "$out/image/Ember.app"
-ln -s /Applications "$out/image/Applications"
-hdiutil create -quiet -volname Ember -srcfolder "$out/image" -fs HFS+ -format ULFO "$dmg"
-rm -r "$out/image"
+mkdir "$out/layout"
+/usr/bin/python3 -m venv "$out/layout/python"
+"$out/layout/python/bin/pip" install --quiet --disable-pip-version-check --require-hashes --only-binary :all: \
+  -r scripts/dmg/requirements.txt
+swift scripts/dmg/background.swift "$out/layout/background.tiff"
+"$out/layout/python/bin/dmgbuild" -s scripts/dmg/settings.py -D app="$app" -D background="$out/layout/background.tiff" \
+  Ember "$dmg" >/dev/null
+rm -r "$out/layout"
 
 if [[ $mode != --dry-run ]]; then
   codesign --sign "$identity" --timestamp "$dmg"

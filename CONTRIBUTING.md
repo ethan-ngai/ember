@@ -81,6 +81,8 @@ To drop a draft instead, reject step 5, then delete the draft and the tag.
 
 Installed copies update themselves with [Sparkle](https://sparkle-project.org), from the `appcast.xml` of the latest GitHub release. They only accept updates signed with the private key "ember" in the maintainer's login keychain. Keep a backup of it, outside the repository: `build/packages/artifacts/sparkle/Sparkle/bin/generate_keys --account ember -x <file>`. Builds from Xcode do not update.
 
+`scripts/dmg` has the window of the disk image: `background.swift` draws its background and `settings.py` places the icons.
+
 `scripts/release.sh --dry-run` tests everything that takes no secrets, as CI does on every push. If GitHub Actions is down, `scripts/release.sh --draft` and `scripts/publish.sh 1.1` do the same from a Mac that has the certificate, the update key and notarization credentials (`xcrun notarytool store-credentials ember`).
 
 The secrets, for replacing one:
