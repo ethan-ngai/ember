@@ -91,6 +91,11 @@ struct GeneralSettings: View {
 
     private static let timeouts: [Double] = [5, 10, 30, 60, 300]
 
+    private var version: String {
+        if let version = updater.availableVersion { return "Ember \(version) is available" }
+        return "Ember \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")"
+    }
+
     var body: some View {
         Form {
             Section {
@@ -138,7 +143,11 @@ struct GeneralSettings: View {
                 }
             }
             Section {
-                SettingRow(title: "Check for updates automatically", detail: updater.isEnabled ? nil : "Only in released versions.") {
+                SettingRow(title: version, detail: updater.isEnabled ? nil : "Only released versions can update.") {
+                    Button(updater.availableVersion == nil ? "Check for Updates…" : "Update…", action: updater.check)
+                        .disabled(!updater.isEnabled)
+                }
+                SettingRow(title: "Check for updates automatically") {
                     Toggle("Check for updates automatically", isOn: Binding(
                         get: { updater.checksAutomatically }, set: updater.setChecksAutomatically
                     ))
