@@ -122,11 +122,17 @@ if $has_update_key; then
   ln "$dmg" "$out/feed/Ember.dmg"
   # Belongs to the archive because of its name.
   print -r -- "$notes" > "$out/feed/Ember.md"
-  "$sparkle/generate_appcast" --account ember --maximum-deltas 0 --embed-release-notes -o "$out/appcast.xml" \
+  # Exported by the tool that owns the keychain item. generate_appcast would make macOS ask for access, which
+  # nobody can answer on a runner.
+  secrets=$(mktemp -d)
+  trap 'rm -rf "$secrets"' EXIT
+  "$sparkle/generate_keys" --account ember -x "$secrets/key" >/dev/null
+  "$sparkle/generate_appcast" --ed-key-file "$secrets/key" --maximum-deltas 0 --embed-release-notes -o "$out/appcast.xml" \
     --download-url-prefix "https://github.com/$repository/releases/download/v$version/" \
     --link "https://github.com/$repository" --full-release-notes-url "https://github.com/$repository/releases" \
     "$out/feed"
   rm -r "$out/feed"
+  rm -r "$secrets"
   grep -q 'sparkle:edSignature' "$out/appcast.xml" || fail "the update feed is not signed"
 else
   print "Skipped the update feed: no update key"
