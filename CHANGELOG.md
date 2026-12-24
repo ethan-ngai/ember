@@ -2,6 +2,11 @@
 
 What is new for users in each version. `apps/macos/scripts/release.sh` shows a version's section in the update window and on its GitHub release.
 
+## 1.0.2
+
+- On macOS 27.3 and later, clear steps for allowing Ember to use the brightness keys. Dragging Ember into the list no longer works there.
+- Check for updates from the General settings, which also show your version of Ember.
+
 ## 1.0.1
 
 - A clearer window for installing Ember from the disk image. The app itself is unchanged.
