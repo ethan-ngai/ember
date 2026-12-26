@@ -158,6 +158,12 @@ enum PermissionInstructions {
         return BrightnessKeyTap.isLimited ? .extend : .add
     }
 
+    /// macOS can keep showing an entry, turned on, that it no longer accepts. Only adding Ember anew helps then, and
+    /// nothing tells Ember that it is listed.
+    var remedy: LocalizedStringKey? {
+        self == .add ? "Already listed? Remove **Ember** with **−** first." : nil
+    }
+
     /// Texts in bold are the names in System Settings.
     var steps: [LocalizedStringKey] {
         switch self {
@@ -216,6 +222,10 @@ struct PermissionGuideView: View {
 
     private var steps: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let remedy = instructions.remedy {
+                Text(remedy)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(Array(instructions.steps.enumerated()), id: \.offset) { index, step in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("\(index + 1)")
