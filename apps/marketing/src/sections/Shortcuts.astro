@@ -68,10 +68,10 @@ const shape = (corners: number[][]) => `clip-path: polygon(${corners.map((point)
     background: none;
     cursor: pointer;
     /* A long press holds the key down. */
+    -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent;
-    touch-action: manipulation;
   }
 
   /* An outline would be cut off with the rest. */
@@ -100,6 +100,8 @@ const shape = (corners: number[][]) => `clip-path: polygon(${corners.map((point)
   const DOWN = 60, UP = 120;
   /** Like a held key on a Mac: a pause, then one step after another. */
   const FIRST_REPEAT = 450, REPEAT = 110;
+  /** How long a finger rests on a key before it holds it rather than taps it or scrolls. */
+  const HOLD = 220;
   const view = document.querySelector<HTMLElement>('[data-shortcuts]')!;
   const picture = view.querySelector<HTMLElement>('[data-keyboard]')!;
   const isStill = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -166,17 +168,21 @@ const shape = (corners: number[][]) => `clip-path: polygon(${corners.map((point)
     const key = button.dataset.key!;
     let depth = 0;
     let isHeld = false;
-    /** Whether the level changes at the bottom of this press. A finger may turn out to be scrolling. */
-    let acts = false;
+    /** Steps to take at the bottom of this press: several after quick taps, none while a finger may be scrolling. */
+    let pending = 0;
     let last = 0;
     let request = 0;
     let timer = 0;
+    /** Whether the press already changed the level, so that its end does not. */
+    let hasActed = false;
+    /** When a pointer last touched or left the key. */
+    let lastPointer = -Infinity;
 
     const act = () => setLevel(stepped(getLevel(), key === 'F2'));
 
     /** Rounded towards where the key is going, so that it moves at once. */
     function show() {
-      const step = (isHeld || acts ? Math.ceil : Math.floor)(depth * places.steps);
+      const step = (isHeld || pending ? Math.ceil : Math.floor)(depth * places.steps);
       if (step === (shown.get(key) ?? 0)) return;
       shown.set(key, step);
       keepLive(picture);
@@ -192,13 +198,13 @@ const shape = (corners: number[][]) => `clip-path: polygon(${corners.map((point)
     function move(now: number) {
       const passed = isStill ? Infinity : now - last;
       last = now;
-      const isGoingDown = isHeld || acts;
+      const isGoingDown = isHeld || pending > 0;
       depth = isGoingDown ? Math.min(depth + passed / DOWN, 1) : Math.max(depth - passed / UP, 0);
       show();
-      if (depth === 1 && acts) {
-        acts = false;
-        act();
-        if (isHeld) timer = window.setTimeout(repeat, FIRST_REPEAT);
+      if (depth === 1 && pending) {
+        for (; pending; pending--) act();
+        // Not for a finger that has just landed again: it may only tap.
+        if (isHeld && hasActed) timer = window.setTimeout(repeat, FIRST_REPEAT);
       }
       request = (isHeld && depth === 1) || depth === 0 ? 0 : requestAnimationFrame(move);
     }
@@ -215,32 +221,52 @@ const shape = (corners: number[][]) => `clip-path: polygon(${corners.map((point)
     function press(doesAct: boolean) {
       if (isHeld) return;
       isHeld = true;
-      acts = doesAct;
+      if (doesAct) pending++;
       start();
     }
 
     function release() {
       isHeld = false;
       clearTimeout(timer);
-      if (depth > 0 || acts) start();
+      if (depth > 0 || pending) start();
     }
 
     button.addEventListener('pointerdown', (event) => {
-      if (event.button === 0) press(event.pointerType !== 'touch');
+      if (event.button !== 0) return;
+      lastPointer = performance.now();
+      const isTouch = event.pointerType === 'touch';
+      hasActed = !isTouch;
+      press(!isTouch);
+      if (isTouch) timer = window.setTimeout(() => {
+        hasActed = true;
+        pending++;
+        start();
+      }, HOLD);
     });
+    // A tap. Not with its click, which iPhones leave out for the second of two quick ones.
+    button.addEventListener('pointerup', ({ pointerType, clientX, clientY }) => {
+      lastPointer = performance.now();
+      if (pointerType !== 'touch' || hasActed || !isHeld || document.elementFromPoint(clientX, clientY) !== button) return;
+      hasActed = true;
+      pending++;
+    });
+    // Opened by a long press.
+    button.addEventListener('contextmenu', (event) => event.preventDefault());
     for (const type of ['pointerup', 'pointercancel', 'pointerleave', 'keyup', 'blur']) button.addEventListener(type, release);
     button.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
       // Without the click that would follow.
       event.preventDefault();
-      if (!event.repeat) press(true);
+      if (event.repeat) return;
+      hasActed = true;
+      press(true);
     });
     button.addEventListener('keyup', (event) => event.preventDefault());
-    // Taps, and clicks by assistive technology.
+    // Clicks by assistive technology.
     button.addEventListener('click', (event) => {
-      const { pointerType } = event as PointerEvent;
-      if (event.detail > 0 && pointerType !== 'touch') return;
-      acts = true;
+      // That of a pointer, which may come only after the next press has begun.
+      if (event.detail > 0 && performance.now() - lastPointer < 1000) return;
+      pending++;
       start();
     });
   }

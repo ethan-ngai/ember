@@ -104,6 +104,9 @@ button, select, input {
   color: inherit;
 }
 
+/* Quick taps do not zoom in. */
+button { touch-action: manipulation; }
+
 :focus-visible {
   outline: 2px solid var(--ember);
   outline-offset: 3px;

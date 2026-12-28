@@ -74,6 +74,7 @@ const { label, position = STANDARD_DIM } = Astro.props;
     /* Taller than it looks, for touch. */
     inset: -0.8em 0;
     inline-size: 100%;
+    block-size: calc(100% + 1.6em);
     margin: 0;
     opacity: 0;
     cursor: pointer;
@@ -88,11 +89,13 @@ const { label, position = STANDARD_DIM } = Astro.props;
 
 <script>
   import { DETENTS, levelName, normalize, stepped } from '../lib/level';
+  import { dragByTouch } from '../lib/touch-range';
 
   class LevelSlider extends HTMLElement {
     #input = this.querySelector('input')!;
 
     connectedCallback() {
+      dragByTouch(this.#input, () => this.clientHeight / 2);
       this.#input.addEventListener('input', () => {
         const position = Number(this.#input.value);
         const reach = 6 / this.clientWidth;

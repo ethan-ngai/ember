@@ -193,6 +193,7 @@ const bars = Array.from({ length: FLOOR_DUTY }, (_, i) => i + 1);
   import { copy } from '../copy';
   import { FLOOR_DUTY, NATIVE_START, dutyForPosition, positionForDuty } from '../lib/level';
   import { followLevel, setLevel } from '../lib/shared-level';
+  import { dragByTouch } from '../lib/touch-range';
 
   const chart = document.querySelector<HTMLElement>('[data-chart]')!;
   const input = chart.querySelector('input')!;
@@ -223,6 +224,7 @@ const bars = Array.from({ length: FLOOR_DUTY }, (_, i) => i + 1);
     }
     for (const pick of picks) pick.setAttribute('aria-pressed', String(!isAbove && Number(pick.dataset.pick) === duty));
   });
+  dragByTouch(input);
   input.addEventListener('input', () => setLevel(positionForDuty(Number(input.value))));
   for (const pick of picks) {
     pick.addEventListener('click', () => setLevel(positionForDuty(Number(pick.dataset.pick))));

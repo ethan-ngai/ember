@@ -98,8 +98,13 @@ const parts = [
   }
 
   @media (max-width: 45rem) {
-    .stepper { inline-size: 1.6rem; }
-    .stepper, .parts { block-size: 2.75rem; }
+    .stepper { inline-size: 2.5rem; }
+    .stepper, .parts { block-size: 3.25rem; }
+    .parts { padding-inline: 0.25rem; }
+    /* As tall as the field, for touch. */
+    .part { display: grid; align-items: center; block-size: 2.75rem; padding-inline: 0.4rem; }
+    [data-part='hour'] { min-inline-size: calc(2ch + 0.8rem); }
+    [data-part='half'] { min-inline-size: 2.5rem; }
   }
 </style>
 
@@ -118,6 +123,8 @@ const parts = [
     connectedCallback() {
       for (const part of this.#parts) {
         part.addEventListener('focus', () => { this.#chosen = part; this.#typed = ''; });
+        // iPhones do not focus what is tapped by themselves.
+        part.addEventListener('click', () => part.focus());
         part.addEventListener('keydown', (event) => this.#press(event));
       }
       for (const button of this.querySelectorAll('button')) {

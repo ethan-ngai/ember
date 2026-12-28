@@ -380,6 +380,7 @@ const rows = Array.from({ length: ROWS }, (_, row) => `M.5 ${row + 0.5}h${COLUMN
 <script>
   import { NATIVE_START, STANDARD_DIM, isDim } from '../lib/level';
   import { followLevel, getLevel, setLevel } from '../lib/shared-level';
+  import { dragByTouch } from '../lib/touch-range';
 
   const module = document.querySelector<HTMLElement>('[data-control-center]')!;
   const input = module.querySelector('input')!;
@@ -404,6 +405,7 @@ const rows = Array.from({ length: ROWS }, (_, row) => `M.5 ${row + 0.5}h${COLUMN
     request = 0;
   };
 
+  dragByTouch(input, () => input.clientHeight / 2);
   input.addEventListener('input', () => {
     stop();
     setLevel(NATIVE_START + Number(input.value) * (1 - NATIVE_START));

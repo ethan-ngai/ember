@@ -142,6 +142,10 @@ const chosen = options.findIndex((option) => option.value === value);
     connectedCallback() {
       this.#button.addEventListener('click', () => (this.#isOpen ? this.#close() : this.#open()));
       this.#button.addEventListener('blur', () => this.#close());
+      // On iPhones, the button keeps the focus when something else is tapped.
+      document.addEventListener('pointerdown', (event) => {
+        if (this.#isOpen && !this.contains(event.target as Node)) this.#close();
+      });
       this.#button.addEventListener('keydown', (event) => this.#press(event));
       this.#options.forEach((option, i) => {
         // Keeps the focus on the button.
