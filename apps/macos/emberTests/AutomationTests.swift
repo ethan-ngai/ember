@@ -9,7 +9,10 @@ private nonisolated final class LiveBacklight: KeyboardBacklight, @unchecked Sen
     private let start = ProcessInfo.processInfo.systemUptime
     private var isCommitted = true
 
-    init(brightness: Double) { simulation = SimulatedBacklight(brightness: brightness) }
+    init(brightness: Double, canSetDuty: Bool) {
+        simulation = SimulatedBacklight(brightness: brightness)
+        self.canSetDuty = canSetDuty
+    }
 
     private func now<Result>(_ body: (SimulatedBacklight) -> Result) -> Result {
         lock.withLock {
@@ -19,6 +22,8 @@ private nonisolated final class LiveBacklight: KeyboardBacklight, @unchecked Sen
     }
 
     var duty: Int? { now(\.duty) }
+    let canSetDuty: Bool
+    func setDuty(_ duty: Int) { now { $0.setDuty(duty) } }
     var brightness: Double? { now(\.brightness) }
     /// What macOS was told to keep; nil while Ember is in charge.
     var released: Double? { now { isCommitted ? $0.brightness : nil } }
@@ -38,13 +43,14 @@ private nonisolated final class LiveBacklight: KeyboardBacklight, @unchecked Sen
 /// Runs the whole app model with a stand-in for the keyboard, the hardware state and the user's input.
 @MainActor
 private final class Rig {
-    let backlight = LiveBacklight(brightness: 0.5)
+    let backlight: LiveBacklight
     var met: Set<Condition> = []
     var sinceTyping = 0.0, sincePointer = 0.0
     private let suite = "ember.tests.automation-\(UUID())"
     private(set) var model: AppModel!
 
-    init(_ configure: (inout EmberSettings) -> Void) throws {
+    init(canSetDuty: Bool = true, _ configure: (inout EmberSettings) -> Void) throws {
+        backlight = LiveBacklight(brightness: 0.5, canSetDuty: canSetDuty)
         let store = SettingsStore(defaults: try #require(UserDefaults(suiteName: suite)))
         var settings = EmberSettings()
         // Must not react to the developer's keys.
@@ -108,6 +114,16 @@ struct AutomationTests {
         #expect(rig.backlight.released == 0)
         try await rig.change([])
         #expect(rig.isHolding)
+    }
+
+    @Test func dimsWithoutDirectWrites() async throws {
+        let rig = try Rig(canSetDuty: false) { $0.level = .dim(depth: 0.5) }
+        defer { rig.finish() }
+        try await rig.settle()
+        #expect(rig.isHolding)
+        rig.model.setLevel(.native(brightness: 0.5))
+        try await rig.settle()
+        #expect(rig.backlight.released == 0.5)
     }
 
     @Test func turningOffBeatsPausing() async throws {

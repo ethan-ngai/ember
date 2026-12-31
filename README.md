@@ -36,7 +36,7 @@ Open Ember and click its menu bar icon to set the brightness. Only shortcuts tha
 
 ## How it works
 
-When macOS fades the backlight to off, it passes through levels below its usual minimum. At the level you pick, Ember slows the fade and keeps reversing it before the light changes by a single step. The light holds steady without flicker. At its dimmest, the backlight uses one step of the dimmer, about 2% of the light at the macOS minimum. [DutyHolder.swift](apps/macos/ember/Backlight/DutyHolder.swift) explains the timing.
+macOS has a minimum brightness for the keyboard, but the backlight itself can go lower. Ember asks macOS to rest at that minimum, then sets the lower level on the backlight directly, where it stays without flicker. At its dimmest, the backlight uses one step of the dimmer, about 2% of the light at the macOS minimum. [DirectHolder.swift](apps/macos/ember/Backlight/DirectHolder.swift) has the details. If a Mac does not allow that, Ember [holds the level with fades](apps/macos/ember/Backlight/DutyHolder.swift) instead.
 
 Ember relies on Apple’s private CoreBrightness framework. A macOS update could break dimming.
 

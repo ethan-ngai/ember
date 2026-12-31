@@ -1,6 +1,6 @@
 # Overview
 
-Ember is a MacOS app that achieves sub-minimum keyboard brightness by repeatedly triggering the brightness-off animation. It uses the CoreBrightness apis.
+Ember is a MacOS app that achieves sub-minimum keyboard brightness by writing the PWM duty of the backlight directly, with CoreBrightness parked at its minimum. Where that is refused, it falls back to repeatedly reversing the brightness-off animation.
 
 # Layout
 

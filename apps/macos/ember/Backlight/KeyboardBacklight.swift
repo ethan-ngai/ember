@@ -6,6 +6,12 @@ nonisolated protocol KeyboardBacklight {
     /// This is the only reading that follows a fade; `brightness` reports the fade's target.
     var duty: Int? { get }
 
+    /// Whether the PWM device takes writes from Ember, past the daemon.
+    var canSetDuty: Bool { get }
+
+    /// Shows a duty at once. The daemon does not know, and overwrites it with every step of a fade.
+    func setDuty(_ duty: Int)
+
     /// Last requested brightness, 0...1.
     var brightness: Double? { get }
 
@@ -21,6 +27,20 @@ nonisolated protocol KeyboardBacklight {
     func observeBrightness(_ handler: (@Sendable (Double) -> Void)?)
 }
 
+/// Milliseconds. The daemon truncates the duration to 16 bits; longer values wrap around.
+nonisolated let longestFade = Int(UInt16.max)
+
+nonisolated extension KeyboardBacklight {
+    /// Fades even to an "off" that was the last brightness written, which the daemon would ignore.
+    func fadeAnew(to brightness: Double, milliseconds: Int, commit: Bool) {
+        if brightness == 0 {
+            fade(to: MacOSFloor.brightnesses[0], milliseconds: longestFade, commit: false)
+            usleep(50_000)
+        }
+        fade(to: brightness, milliseconds: milliseconds, commit: commit)
+    }
+}
+
 nonisolated enum BacklightProblem: Error, Equatable {
     case noBacklitKeyboard
     /// CoreBrightness is not what Ember was written for, most likely because of a macOS update.
@@ -34,6 +54,7 @@ nonisolated final class SystemKeyboardBacklight: KeyboardBacklight {
     private let properties: BrightnessPropertyClient
     private let keyboardID: UInt64
     private let pwm: io_registry_entry_t
+    private(set) var canSetDuty = false
 
     init() throws(BacklightProblem) {
         guard dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_LAZY) != nil
@@ -56,6 +77,8 @@ nonisolated final class SystemKeyboardBacklight: KeyboardBacklight {
         guard pwm != 0 else { throw .incompatibleSystem(missing: "kbd-backlight") }
         // `deinit` runs, and releases the entry, because everything is initialized by now.
         guard duty != nil else { throw .incompatibleSystem(missing: "kbd-backlight high-period") }
+        // Changes nothing, but tells whether it would be allowed.
+        canSetDuty = writeDuty(duty ?? 0)
     }
 
     private static func instance(
@@ -80,13 +103,28 @@ nonisolated final class SystemKeyboardBacklight: KeyboardBacklight {
         return property("enabled") as? Bool == true ? ticks : 0
     }
 
+    func setDuty(_ duty: Int) { _ = writeDuty(duty) }
+
+    /// What the daemon itself does. The device rejects the properties unless all three come together.
+    private func writeDuty(_ duty: Int) -> Bool {
+        guard let high = property("high-period") as? Int, let low = property("low-period") as? Int, high + low > 0,
+              let clock = property("pwm-frequency") as? Int
+        else { return false }
+        let period = high + low
+        // A fraction of 2^32. The quarter tick keeps it from being rounded down to the tick below.
+        let fraction = duty > 0 ? (Double(duty) + 0.25) / Double(period) * 0x1p32 : 0
+        let properties: [String: Any] = [
+            "set-duty-cycle": Int(min(fraction, 0x1p32 - 1)), "set-hz": clock / period, "set-enabled": duty > 0,
+        ]
+        return IORegistryEntrySetCFProperties(pwm, properties as CFDictionary) == KERN_SUCCESS
+    }
+
     var brightness: Double? {
         Double(client.brightness(forKeyboard: keyboardID))
     }
 
     func fade(to brightness: Double, milliseconds: Int, commit: Bool) {
-        // The daemon truncates the duration to 16 bits; longer values wrap around.
-        let duration = Int32(min(max(milliseconds, 0), Int(UInt16.max)))
+        let duration = Int32(min(max(milliseconds, 0), longestFade))
         _ = client.setBrightness(Float(brightness), fadeSpeed: duration, commit: commit, forKeyboard: keyboardID)
     }
 

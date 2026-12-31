@@ -19,6 +19,8 @@ final class SimulatedBacklight: KeyboardBacklight {
     private(set) var now: TimeInterval = 100
     private(set) var writes = 0
     private var requested: Double
+    /// Set directly, and when. Lasts until the daemon's next write.
+    private var direct: (duty: Int, time: TimeInterval)?
     private var fade: (origin: Double, destination: Double, duration: Double, start: TimeInterval)
 
     init(brightness: Double) {
@@ -29,7 +31,15 @@ final class SimulatedBacklight: KeyboardBacklight {
 
     func advance(to time: TimeInterval) { now = max(now, time) }
 
+    let canSetDuty = true
+
+    func setDuty(_ duty: Int) {
+        writes += 1
+        direct = (duty, now)
+    }
+
     var duty: Int? {
+        if let direct, direct.time >= lastDaemonWrite { return direct.duty }
         let level = level(at: now)
         return level < 0.5 ? 0 : Int(level.rounded())
     }
@@ -55,6 +65,13 @@ final class SimulatedBacklight: KeyboardBacklight {
         var origin = level(at: start)
         if destination > 0 { origin = max(origin, 0.5) }
         fade = (origin, destination, Double(milliseconds) / 1000, start)
+    }
+
+    /// The daemon writes with every step of a fade, and is silent after the last one.
+    private var lastDaemonWrite: TimeInterval {
+        guard now >= fade.start else { return 0 }
+        let steps = min((now - fade.start) / Self.frame, (fade.duration / Self.frame).rounded(.up))
+        return fade.start + steps.rounded(.down) * Self.frame
     }
 
     private func level(at time: TimeInterval) -> Double {

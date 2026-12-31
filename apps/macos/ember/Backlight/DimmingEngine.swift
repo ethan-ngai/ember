@@ -1,6 +1,6 @@
 import Foundation
 
-/// Runs a `DutyHolder` in real time and hands the backlight back to macOS when it stops.
+/// Runs a `LevelHolder` in real time and hands the backlight back to macOS when it stops.
 ///
 /// All hardware access happens on one queue; the public methods return immediately.
 nonisolated final class DimmingEngine: @unchecked Sendable {
@@ -22,7 +22,7 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
 
     private var depth: Double?
     private var floorDuty: Double?
-    private var holder: DutyHolder?
+    private var holder: (any LevelHolder)?
     private var darkReasons: Set<DarkReason> = []
     private var activity: NSObjectProtocol?
 
@@ -71,9 +71,7 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
             if isDark { darkReasons.insert(reason) } else { darkReasons.remove(reason) }
             guard depth != nil, wasDark == darkReasons.isEmpty else { return }
             if !wasDark {
-                timer.schedule(deadline: .distantFuture)
-                holder = nil
-                fadeOut(commit: false)
+                endHold(at: 0, milliseconds: 250, commit: false)
             } else {
                 run()
             }
@@ -90,10 +88,31 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
         DutyScale.duty(forDepth: depth, floorDuty: Int(floorDuty.rounded()))
     }
 
+    private func stopHolder() {
+        timer.schedule(deadline: .distantFuture)
+        holder = nil
+    }
+
+    /// Fades to a brightness the daemon holds by itself, from whatever the keys show.
+    private func endHold(at brightness: Double, milliseconds: Int, commit: Bool) {
+        if let holder {
+            holder.handOver(to: brightness, milliseconds: milliseconds, commit: commit)
+        } else {
+            backlight.fadeAnew(to: brightness, milliseconds: milliseconds, commit: commit)
+        }
+        stopHolder()
+    }
+
+    private func makeHolder(floorDuty: Double, target: Int) -> any LevelHolder {
+        backlight.canSetDuty
+            ? DirectHolder(backlight: backlight, floorDuty: Int(floorDuty.rounded()), target: target, now: Self.now)
+            : DutyHolder(backlight: backlight, floorDuty: floorDuty, target: target, now: Self.now)
+    }
+
     private func run() {
         guard let depth, darkReasons.isEmpty else { return }
         if holder == nil {
-            if floorDuty == nil, let measured = DutyHolder.measureFloorDuty(of: backlight) {
+            if floorDuty == nil, let measured = MacOSFloor.measureDuty(of: backlight) {
                 floorDuty = measured
                 onEvent(.measuredFloor(duty: measured))
             }
@@ -102,7 +121,7 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
                 return
             }
             let duty = Self.target(depth: depth, floorDuty: floorDuty)
-            holder = DutyHolder(backlight: backlight, floorDuty: floorDuty, target: duty, now: Self.now)
+            holder = makeHolder(floorDuty: floorDuty, target: duty)
             onEvent(.holding(duty: duty))
         }
 
@@ -120,7 +139,7 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
         // Ember wrote "off" for idle keys itself, so any other brightness is a choice. Not so while the display
         // sleeps: the daemon applies levels of its own around that.
         if depth != nil, darkReasons == [.idle], let brightness = backlight.brightness,
-           DutyHolder.isForeign(brightness) {
+           MacOSFloor.isForeign(brightness) {
             return yield(to: brightness)
         }
         guard let brightness = holder?.overridingBrightness(now: Self.now) else { return }
@@ -128,18 +147,20 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
     }
 
     private func yield(to brightness: Double) {
+        // The daemon is on its way there already; a handover would get in between.
+        stopHolder()
         finish(brightness)
         onEvent(.overridden(brightness: brightness))
     }
 
     private func claim() {
         backlight.setIdleDimmingSuspended(true)
-        // Watching for changes instead of polling lets the process sleep between reversals.
+        // Watching for changes instead of polling lets the process sleep while a level holds.
         backlight.observeBrightness { [weak self] brightness in
-            guard let self, DutyHolder.isForeign(brightness) else { return }
+            guard let self, MacOSFloor.isForeign(brightness) else { return }
             queue.async { self.yieldIfOverridden() }
         }
-        // App Nap would delay the reversals enough to let the level drift.
+        // App Nap would make glides stutter, and let a `DutyHolder` drift.
         activity = ProcessInfo.processInfo.beginActivity(
             options: .userInitiatedAllowingIdleSystemSleep,
             reason: "Holding the keyboard backlight below its minimum"
@@ -148,8 +169,7 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
 
     private func unclaim() {
         depth = nil
-        holder = nil
-        timer.schedule(deadline: .distantFuture)
+        stopHolder()
         backlight.observeBrightness(nil)
         backlight.setIdleDimmingSuspended(false)
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
@@ -157,19 +177,8 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
     }
 
     private func finish(_ brightness: Double) {
-        if depth != nil, brightness == 0 {
-            fadeOut(commit: true)
-        } else {
-            backlight.fade(to: brightness, milliseconds: 250, commit: true)
-        }
+        endHold(at: brightness, milliseconds: 250, commit: true)
         if depth != nil { unclaim() }
-    }
-
-    private func fadeOut(commit: Bool) {
-        // The holder's last write may have been "off" already, and the daemon ignores repeats.
-        backlight.fade(to: DutyHolder.floorBrightnesses[0], milliseconds: DutyHolder.slowestFade, commit: false)
-        usleep(50_000)
-        backlight.fade(to: 0, milliseconds: 250, commit: commit)
     }
 
     private func schedule(at date: TimeInterval) {

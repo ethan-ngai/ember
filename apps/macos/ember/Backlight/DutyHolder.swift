@@ -1,6 +1,6 @@
 import Foundation
 
-/// Parks the keyboard LEDs at a PWM duty below the lowest one macOS will hold.
+/// Holds a duty through the daemon's own fades, for Macs whose PWM device does not take writes from Ember.
 ///
 /// macOS only accepts "off" or a brightness at or above its floor, but fading between the two sweeps
 /// through every duty in between. Three properties of `corebrightnessd` make it possible to stop there:
@@ -11,19 +11,7 @@ import Foundation
 ///
 /// So this fades to the middle of the wanted tick, then keeps reversing the slowest possible fade before
 /// it reaches the tick's edge. The daemon is always fading; the LED duty never changes.
-///
-/// Pure state machine: the caller supplies the time and calls `tick` again when asked.
-nonisolated struct DutyHolder {
-    enum Outcome: Equatable {
-        case wake(at: TimeInterval)
-        /// Something else set the brightness; the holder has stopped writing.
-        case overridden(brightness: Double)
-    }
-
-    /// Written brightnesses that all resolve to the floor. There are two because the daemon drops a
-    /// write that repeats the previous brightness, which would otherwise block consecutive upward fades.
-    static let floorBrightnesses = [0.0010, 0.0012]
-
+nonisolated struct DutyHolder: LevelHolder {
     private enum Direction { case up, down }
 
     private struct Fade {
@@ -47,7 +35,7 @@ nonisolated struct DutyHolder {
 
     private static let frame = 1.0 / 60
     /// Milliseconds.
-    static let slowestFade = Int(UInt16.max)
+    private static let slowestFade = longestFade
     /// Part of the tick a hold leaves unused, split between its two edges.
     private static let margin = 0.6
     /// Fewest frames between writes, so the daemon never coalesces two of them.
@@ -69,7 +57,7 @@ nonisolated struct DutyHolder {
     /// Until then, a foreign brightness is the daemon settling rather than a user's choice.
     private var settledAt: TimeInterval
 
-    /// - Parameter floorDuty: from `measureFloorDuty`. An error here offsets every hold by as much.
+    /// - Parameter floorDuty: from `MacOSFloor.measureDuty`. An error here offsets every hold by as much.
     init(backlight: KeyboardBacklight, floorDuty: Double, target: Int, now: TimeInterval) {
         self.backlight = backlight
         self.floorDuty = floorDuty
@@ -97,7 +85,7 @@ nonisolated struct DutyHolder {
         }
     }
 
-    mutating func tick(now: TimeInterval) -> Outcome {
+    mutating func tick(now: TimeInterval) -> HoldOutcome {
         let isStepping = now >= nextStep
         // Mid-move the register trails the model by a frame, so only judge it once the move has landed.
         if let fade, isStepping || fade.milliseconds == Self.slowestFade {
@@ -117,46 +105,16 @@ nonisolated struct DutyHolder {
         return .wake(at: nextStep)
     }
 
-    /// Call when the daemon reports a brightness other than the ones the holder writes.
-    /// - Returns: the brightness to yield to, if someone chose it.
     func overridingBrightness(now: TimeInterval) -> Double? {
         // Around a wake-up the daemon may apply its own ambient level, which the holder takes back.
         guard failures == 0, now >= settledAt, let brightness = backlight.brightness,
-              Self.isForeign(brightness)
+              MacOSFloor.isForeign(brightness)
         else { return nil }
         return brightness
     }
 
-    /// Whether something other than the holder must have set it. Never 0, which the daemon also reports
-    /// whenever it blanks the keyboard.
-    static func isForeign(_ brightness: Double) -> Bool {
-        brightness > 0 && !floorBrightnesses.contains { abs($0 - brightness) < 0.0001 }
-    }
-
-    /// Fades to the dimmest brightness macOS holds by itself and finds its duty to about 0.05 ticks. It
-    /// varies by model and falls between two ticks. Blocks for up to 0.7 s.
-    /// - Returns: nil while the backlight is blanked or changing by itself; try again later.
-    static func measureFloorDuty(of backlight: KeyboardBacklight) -> Double? {
-        backlight.fade(to: floorBrightnesses[0], milliseconds: 100, commit: false)
-        usleep(200_000)
-        guard let floor = backlight.duty, floor > 1 else { return nil }
-
-        // Fade so slowly that the time to the first change of the register gives the fraction.
-        let milliseconds = 20_000.0
-        let start = DispatchTime.now().uptimeNanoseconds
-        backlight.fade(to: 0, milliseconds: Int(milliseconds), commit: false)
-        var elapsed = 0.0
-        while backlight.duty == floor, elapsed < 500 {
-            usleep(1000)
-            elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
-        }
-        backlight.fade(to: floorBrightnesses[1], milliseconds: 0, commit: false)
-        usleep(50_000)
-
-        // Anything else means the backlight was still waking up or went dark during the measurement.
-        guard backlight.duty == floor, elapsed < 500 else { return nil }
-        let edge = Double(floor) - 0.5
-        return edge / (1 - elapsed / milliseconds)
+    func handOver(to brightness: Double, milliseconds: Int, commit: Bool) {
+        backlight.fadeAnew(to: brightness, milliseconds: milliseconds, commit: commit)
     }
 
     // MARK: - Writes
@@ -202,7 +160,7 @@ nonisolated struct DutyHolder {
         let brightness: Double
         switch direction {
         case .down: brightness = 0
-        case .up: brightness = Self.floorBrightnesses.first { $0 != writtenBrightness } ?? 0
+        case .up: brightness = MacOSFloor.brightnesses.first { $0 != writtenBrightness } ?? 0
         }
         backlight.fade(to: brightness, milliseconds: milliseconds, commit: false)
         writtenBrightness = brightness
@@ -226,7 +184,7 @@ nonisolated struct DutyHolder {
 
     /// The LEDs are nowhere near the model: another writer, or the daemon switched the backlight off
     /// (display asleep, lid closed) and is ignoring writes.
-    private mutating func recover(duty: Int, now: TimeInterval) -> Outcome? {
+    private mutating func recover(duty: Int, now: TimeInterval) -> HoldOutcome? {
         if let brightness = overridingBrightness(now: now) {
             return .overridden(brightness: brightness)
         }

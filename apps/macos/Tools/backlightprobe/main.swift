@@ -1,6 +1,6 @@
 import Foundation
 
-/// Runs Ember's `DutyHolder` against the real keyboard and records every change of the LED duty.
+/// Runs one of Ember's `LevelHolder`s against the real keyboard and records every change of the LED duty.
 /// Quit Ember first. Build and usage: see CONTRIBUTING.md.
 
 setvbuf(stdout, nil, _IOLBF, 0)
@@ -8,10 +8,11 @@ let backlight = try SystemKeyboardBacklight()
 
 func now() -> TimeInterval { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
 let launch = now()
-let arguments = CommandLine.arguments.dropFirst()
+let usesFades = CommandLine.arguments.contains("--fades") || !backlight.canSetDuty
+let arguments = CommandLine.arguments.dropFirst().filter { $0 != "--fades" }
 
 guard let seconds = arguments.first.flatMap(Double.init) else {
-    print("usage: backlightprobe <seconds> [duty ...]   (no duties: watch without writing)")
+    print("usage: backlightprobe [--fades] <seconds> [duty ...]   (no duties: watch without writing)")
     exit(2)
 }
 let duties = arguments.dropFirst().compactMap(Int.init)
@@ -55,11 +56,13 @@ guard !duties.isEmpty else {
 let original = backlight.brightness ?? 0
 backlight.setIdleDimmingSuspended(true)
 var measured: Double?
-while measured == nil { measured = DutyHolder.measureFloorDuty(of: backlight) }
+while measured == nil { measured = MacOSFloor.measureDuty(of: backlight) }
 let floorDuty = measured!
-print(String(format: "floor duty %.2f", floorDuty))
+print(String(format: "floor duty %.2f, ", floorDuty) + (usesFades ? "fades" : "direct writes"))
 
-var holder = DutyHolder(backlight: backlight, floorDuty: floorDuty, target: duties[0], now: now())
+var holder: any LevelHolder = usesFades
+    ? DutyHolder(backlight: backlight, floorDuty: floorDuty, target: duties[0], now: now())
+    : DirectHolder(backlight: backlight, floorDuty: Int(floorDuty.rounded()), target: duties[0], now: now())
 var wake = now()
 for duty in duties {
     holder.retarget(duty, now: now())
@@ -73,7 +76,7 @@ for duty in duties {
     }
 }
 
-backlight.fade(to: original, milliseconds: 200, commit: true)
+holder.handOver(to: original, milliseconds: 200, commit: true)
 backlight.setIdleDimmingSuspended(false)
 usleep(400_000)
 print("restored brightness \(original), duty \(backlight.duty ?? -1)")

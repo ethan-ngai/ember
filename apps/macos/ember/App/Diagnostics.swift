@@ -40,6 +40,7 @@ extension AppModel {
             ("Keyboard backlight", problem.map(Self.describe) ?? "Supported"),
             ("Level", "\(level)"),
             ("Held by", heldDuty == nil ? "macOS" : "Ember"),
+            ("Dims with", backlight.map { $0.canSetDuty ? "Direct writes" : "Fades" } ?? "–"),
             ("Target duty", heldDuty.map { "\($0) of 960" } ?? "–"),
             ("Measured duty", backlight?.duty.map { "\($0) of 960" } ?? "–"),
             ("macOS floor duty", store.loadFloorDuty().map { String(format: "%.2f of 960", $0) } ?? "Not measured"),

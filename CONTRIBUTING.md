@@ -13,7 +13,7 @@ The Mac app is in `apps/macos` and the landing page in `apps/marketing`. Paths a
 
 ## Layout
 
-- `ember/Backlight`: hardware access. `DutyHolder` is the pure state machine that holds a level, `DimmingEngine` runs it in real time, and `KeyboardBacklight` wraps the private API.
+- `ember/Backlight`: hardware access. a `LevelHolder` is a pure state machine that holds a level: `DirectHolder` writes the duty itself, and `DutyHolder` does it with fades where that is not allowed. `DimmingEngine` picks one and runs it in real time, and `KeyboardBacklight` wraps the private API.
 - `ember/App`: `AppModel` decides which level applies and whether Ember or macOS holds it.
 - `ember/Settings`, `ember/System`, `ember/UI`: stored values, macOS integration and views.
 
@@ -35,11 +35,11 @@ xcodebuild test -project ember.xcodeproj -scheme ember -destination 'platform=ma
 If you change anything in `ember/Backlight`, also check it on a real keyboard. Quit Ember, then hold a few duties for 30 seconds each:
 
 ```sh
-swiftc -O ember/Backlight/KeyboardBacklight.swift ember/Backlight/DutyHolder.swift Tools/backlightprobe/main.swift -o /tmp/backlightprobe
+swiftc -O ember/Backlight/{KeyboardBacklight,LevelHolder,DirectHolder,DutyHolder}.swift Tools/backlightprobe/main.swift -o /tmp/backlightprobe
 /tmp/backlightprobe 30 1 5 20 50
 ```
 
-Every line should report `0 changes after`. Run it with only a duration while Ember is open to watch the app instead.
+Every line should report `0 changes after`. Repeat it with `--fades` to check `DutyHolder`. Run it with only a duration while Ember is open to watch the app instead.
 
 If you change UI behavior, run the app and check the menu bar panel and Settings.
 
