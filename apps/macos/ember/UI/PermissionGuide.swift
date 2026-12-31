@@ -36,7 +36,7 @@ final class PermissionGuide {
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         clickMonitor = nil
         endDrag()
-        panel?.close()
+        if let panel { Self.fade(panel, to: 0) { panel.close() } }
         panel = nil
         hasSeenSettings = false
     }
@@ -104,7 +104,20 @@ final class PermissionGuide {
         }
         origin = NSPoint(x: origin.x.rounded(), y: origin.y.rounded())
         if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
-        if !panel.isVisible { panel.orderFrontRegardless() }
+        if !panel.isVisible {
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            Self.fade(panel, to: 1)
+        }
+    }
+
+    private static func fade(_ panel: NSPanel, to alpha: Double, completion: (@MainActor () -> Void)? = nil) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.15
+            panel.animator().alphaValue = alpha
+        } completionHandler: {
+            MainActor.assumeIsolated { completion?() }
+        }
     }
 
     private static var settings: NSRunningApplication? {
@@ -188,15 +201,7 @@ struct PermissionGuideView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             if instructions == .drag { drag } else { steps }
-            Button(action: onClose) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .contentShape(.circle)
-            }
-            .buttonStyle(.plain)
-            .help("Close")
-            .accessibilityLabel("Close")
+            CloseButton(title: "Close", action: onClose).font(.title3)
         }
         .padding(Metrics.panelPadding)
         .background(.regularMaterial, in: .rect(cornerRadius: 16))

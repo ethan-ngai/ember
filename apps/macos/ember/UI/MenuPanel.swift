@@ -5,8 +5,6 @@ struct MenuPanel: View {
     let updater: Updater
     @Environment(\.openSettings) private var openSettings
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isFlameHovered = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.spacing) {
@@ -21,88 +19,96 @@ struct MenuPanel: View {
                 }
                 .controlSize(.small)
                 .frame(maxWidth: .infinity)
+                .transition(.opacity)
             }
         }
-        .padding(Metrics.panelPadding)
+        .motion(value: updater.availableVersion)
+        .padding(.horizontal, Metrics.panelPadding)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
         .frame(width: Metrics.panelWidth)
         .onAppear(perform: model.adoptSystemLevel)
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            FlameButton(isOn: model.level.isDim) {
-                withAnimation(reduceMotion ? nil : .level) { model.toggleDimming() }
+        HStack(spacing: 2) {
+            if model.isSupported {
+                Group {
+                    if let title = status.title {
+                        Text(title).contentTransition(.opacity)
+                    } else {
+                        LevelLabel(level: model.level, floorDuty: model.floorDuty)
+                    }
+                }
+                .transition(.opacity)
+                .motion(value: status.title)
+                .help(status.detail)
+                .accessibilityValue(status.detail)
+                Spacer(minLength: 0)
+                SymbolButton(
+                    title: model.isDimming ? "Turn off dimming" : "Turn on dimming",
+                    image: Image("MenuBarIcon").renderingMode(.template),
+                    color: model.isDimming ? .ember : nil,
+                    action: model.toggleDimming
+                )
+                ForEach(LightSource.allCases, id: \.self, content: sourceButton)
+            } else {
+                Text(status.detail).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
             }
-            .onHover { isFlameHovered = $0 }
-            .disabled(!model.isSupported)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Ember")
-                    .font(.headline)
-                Text(status)
-                    .font(.callout)
-                    .foregroundStyle(.detail)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            RoundButton(title: "Settings", symbol: "gearshape.fill") {
+            SymbolButton(title: "Settings", image: Image(systemName: "gearshape")) {
                 dismiss()
                 openSettings.inFront()
             }
             .keyboardShortcut(",")
-            RoundButton(title: "Quit Ember", symbol: "power") { NSApp.terminate(nil) }
+        }
+        // The symbols line up with the slider, not the circles around them.
+        .padding(.trailing, -6)
+        // In the menu for a right click too, but ⌘Q is expected to work wherever there is a window.
+        .background {
+            Button("Quit Ember") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
+                .opacity(0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 
-    private var status: String {
+    /// Follows the source, or stays at the level it had reached.
+    private func sourceButton(_ source: LightSource) -> some View {
+        let isOn = model.settings.brightness.source == source
+        let isLocked = !isOn && model.light(of: source) == nil
+        return SymbolButton(
+            title: isLocked ? source.unavailable : isOn ? "Stop following \(source.phrase)" : "Follow \(source.phrase)",
+            image: Image(systemName: source.symbol),
+            isOn: isOn
+        ) {
+            model.setBrightness(isOn ? .fixed(model.level) : .following(source))
+        }
+        .disabled(isLocked)
+        .opacity(isLocked ? 0.4 : 1)
+        .motion(value: isLocked)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    /// What the keys do now, and why. Without a title, they are simply at the level.
+    private var status: (title: String?, detail: String) {
         switch model.problem {
-        case .noBacklitKeyboard: return "No backlit keyboard found"
-        case .incompatibleSystem: return "Not compatible with this version of macOS"
+        case .noBacklitKeyboard: return ("Ember", "No backlit keyboard found")
+        case .incompatibleSystem: return ("Ember", "Not compatible with this version of macOS")
         case nil: break
         }
-        if isFlameHovered { return model.level.isDim ? "Turn off dimming" : "Turn on dimming" }
         if let active = model.activeReaction {
-            if active.reaction == .turnOff, model.level != .off { return "Off for " + active.condition.phrase }
-            if active.reaction == .pause, model.level.isDim { return "Paused for " + active.condition.phrase }
+            if active.reaction == .turnOff, model.settings.brightness != .fixed(.off) {
+                return ("Off", "For " + active.condition.phrase)
+            }
+            if active.reaction == .pause, model.isDimming { return ("Paused", "For " + active.condition.phrase) }
         }
         if let end = model.scheduleEnd {
-            return "\(model.level.name) until \(end.formatted(date: .omitted, time: .shortened))"
+            return (nil, "Until \(end.formatted(date: .omitted, time: .shortened))")
         }
-        return model.level.name
-    }
-}
-
-private struct FlameButton: View {
-    let isOn: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image("MenuBarIcon")
-                .renderingMode(.template)
-                .hoverTile(isOn: isOn, width: 34, height: 34, in: .circle)
-        }
-        .buttonStyle(.plain)
-        .accessibilityRepresentation {
-            Toggle("Dimming", isOn: Binding(get: { isOn }, set: { _ in action() }))
-        }
-    }
-}
-
-private struct RoundButton: View {
-    let title: String
-    let symbol: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .medium))
-                .hoverTile(width: 26, height: 26, in: .circle)
-        }
-        .buttonStyle(.plain)
-        .help(title)
-        .accessibilityLabel(title)
+        if let reason = model.scheduleReason { return (nil, "During \(reason)") }
+        if let source = model.settings.brightness.source { return (nil, "Following \(source.phrase)") }
+        return (nil, "")
     }
 }

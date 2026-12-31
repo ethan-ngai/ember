@@ -39,7 +39,7 @@ extension AppModel {
             ("Mac", SettingsStore.macModel),
             ("Keyboard backlight", problem.map(Self.describe) ?? "Supported"),
             ("Level", "\(level)"),
-            ("Held by", heldDuty == nil ? "macOS" : "Ember"),
+            ("Held by", isHolding ? "Ember" : "macOS"),
             ("Dims with", backlight.map { $0.canSetDuty ? "Direct writes" : "Fades" } ?? "–"),
             ("Target duty", heldDuty.map { "\($0) of 960" } ?? "–"),
             ("Measured duty", backlight?.duty.map { "\($0) of 960" } ?? "–"),
@@ -47,7 +47,16 @@ extension AppModel {
             ("macOS brightness", backlight?.brightness.map { String(format: "%.4f", $0) } ?? "–"),
             ("Active exception", activeReaction.map { "\($0.condition.rawValue) → \($0.reaction.rawValue)" } ?? "None"),
             ("Exceptions", reactions.isEmpty ? "None" : reactions.joined(separator: ", ")),
-            ("Schedule", settings.schedule.trigger.rawValue + (isScheduleActive ? " (active)" : "")),
+            ("Schedule", (settings.schedule.triggers.isEmpty
+                ? "Never" : settings.schedule.triggers.map(\.rawValue).sorted().joined(separator: ", "))
+                + (isScheduleActive ? " (active)" : "")),
+            ("Focus filter", FocusFilter.isDimming ? "Dimming" : "Off"),
+            ("Follows", settings.brightness.source.map { source in
+                let stops = settings.curve(for: source).positions.map { String(format: "%.2f", $0) }
+                return "\(source.rawValue) at " + stops.joined(separator: ", ")
+            } ?? "Nothing"),
+            ("Room light", RoomLight.lux().map { String(format: "%.1f lux", $0) } ?? "No reading"),
+            ("Screen brightness", ScreenBrightness.current().map { String(format: "%.2f", $0) } ?? "No reading"),
             ("Off when idle", settings.idleTimeout.map {
                 "\(Int($0)) s" + (settings.wakesOnlyForTyping ? ", until typing" : "")
             } ?? "Never"),

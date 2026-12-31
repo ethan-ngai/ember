@@ -2,7 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     private enum Category: String, CaseIterable, Identifiable {
-        case general, shortcuts, automation
+        case brightness, automation, shortcuts, general
 
         var id: Self { self }
         var title: String { rawValue.capitalized }
@@ -10,6 +10,7 @@ struct SettingsView: View {
         var symbol: String {
             switch self {
             case .general: "gearshape"
+            case .brightness: "sun.max"
             case .shortcuts: "command"
             case .automation: "clock"
             }
@@ -18,28 +19,41 @@ struct SettingsView: View {
 
     let model: AppModel
     let updater: Updater
-    @State private var category = Category.general
+    @State private var category = Category.brightness
 
     var body: some View {
+        // Native, so that it looks the way each macOS draws its sidebars.
         NavigationSplitView(columnVisibility: .constant(.all)) {
             List(Category.allCases, selection: $category) { category in
-                Label(category.title, systemImage: category.symbol)
+                SidebarLabel(title: category.title, symbol: category.symbol, isSelected: self.category == category)
+                    .listItemTint(.monochrome)
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.ground)
             .navigationSplitViewColumnWidth(170)
             .toolbar(removing: .sidebarToggle)
         } detail: {
-            Group {
+            ZStack {
                 switch category {
-                case .general: GeneralSettings(model: model, updater: updater)
-                case .shortcuts: ShortcutSettings(model: model)
+                case .brightness: BrightnessSettings(model: model)
                 case .automation: AutomationSettings(model: model)
+                case .shortcuts: ShortcutSettings(model: model)
+                case .general: GeneralSettings(model: model, updater: updater)
                 }
             }
-            .formStyle(.grouped)
+            // Pages animate only themselves in. A transition would keep one that is left early, over the next.
+            .animation(nil, value: category)
+            // Pages end below the title, which has no background of its own to cover them.
+            .clipped()
+            .padding(.top, 1)
+            .background(Color.ground)
             .navigationTitle(category.title)
+            // The ground shows through. The system's own shade depends on what is scrolled below, so it differs between
+            // pages and flashes when they change.
+            .toolbarBackground(.hidden, for: .windowToolbar)
         }
-        .tint(.ember)
-        .frame(width: 640, height: 400)
+        .tint(.primary)
+        .frame(width: 700, height: 500)
         // Only regular apps get menus at the top of the screen, so be one while the window is open.
         .onAppear {
             NSApp.setActivationPolicy(.regular)
@@ -49,26 +63,113 @@ struct SettingsView: View {
     }
 }
 
+/// Its symbol hops when it is chosen.
+private struct SidebarLabel: View {
+    let title: String
+    let symbol: String
+    let isSelected: Bool
+    @State private var selections = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: symbol).symbolEffect(.bounce.up, options: .speed(1.6), value: selections)
+        }
+        .onChange(of: isSelected) { if isSelected, !reduceMotion { selections += 1 } }
+    }
+}
+
+/// A pane: cards on the window's ground.
+private struct Page<Content: View>: View {
+    @ViewBuilder let content: Content
+    @State private var hasAppeared = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding([.horizontal, .bottom], Metrics.pagePadding)
+                .padding(.top, 8)
+        }
+        .opacity(hasAppeared ? 1 : 0)
+        .offset(y: hasAppeared ? 0 : 8)
+        .motion(value: hasAppeared)
+        .onAppear { hasAppeared = true }
+    }
+}
+
+/// Rows that belong together, with what they are above and what to know below.
+private struct Card<Content: View, Footer: View>: View {
+    var title: String?
+    @ViewBuilder let content: Content
+    @ViewBuilder let footer: Footer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let title {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, Metrics.cardPadding)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            VStack(spacing: 0) { content }
+                .background(Color.card)
+                // Also cuts off the line above the first row.
+                .clipShape(.rect(cornerRadius: Metrics.cardRadius))
+            footer
+                .font(.system(size: 12))
+                .foregroundStyle(.detail)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Metrics.cardPadding)
+                .transition(.opacity)
+        }
+    }
+}
+
+private extension Card where Footer == EmptyView {
+    init(title: String? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title: title, content: content) {}
+    }
+}
+
 private struct SettingRow<Control: View>: View {
     let title: String
     var detail: String?
+    var symbol: String?
     @ViewBuilder let control: Control
 
     var body: some View {
-        // Not `LabeledContent`, which would pin the control to the first line of a two-line label.
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
+        HStack(spacing: 12) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.detail)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).contentTransition(.opacity)
                 if let detail {
                     Text(detail)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.detail)
                         .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
+                        .transition(.opacity)
                 }
             }
             Spacer(minLength: 8)
             control.labelsHidden()
         }
+        .padding(.horizontal, Metrics.cardPadding)
+        .padding(.vertical, 8)
+        .frame(minHeight: 40)
+        .overlay(alignment: .top) {
+            Rectangle().fill(.hairline).frame(height: 1).padding(.leading, Metrics.cardPadding).offset(y: -1)
+        }
+        .transition(.opacity)
     }
 }
 
@@ -77,11 +178,19 @@ private struct SwitchRow: View {
     @Binding var isOn: Bool
 
     var body: some View {
-        SettingRow(title: title) {
-            Toggle(title, isOn: $isOn)
-                .toggleStyle(.switch)
-                .controlSize(.small)
-        }
+        SettingRow(title: title) { Switch(title: title, isOn: $isOn) }
+    }
+}
+
+private struct Switch: View {
+    let title: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle(title, isOn: $isOn)
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .tint(.ember)
     }
 }
 
@@ -115,33 +224,87 @@ struct GeneralSettings: View {
     let updater: Updater
     @State private var didCopy = false
 
-    private static let timeouts: [Double] = [5, 10, 30, 60, 300]
-
     private var version: String {
         if let version = updater.availableVersion { return "Ember \(version) is available" }
         return "Ember \(Bundle.main.version)"
     }
 
     var body: some View {
-        Form {
-            Section {
+        Page {
+            Card {
                 SwitchRow(title: "Open at login", isOn: Binding(
                     get: { model.launchesAtLogin }, set: model.setLaunchesAtLogin
                 ))
                 SettingRow(title: "Menu bar icon") {
-                    TilePicker(
-                        options: MenuBarIcon.allCases.map { .init(value: $0, name: $0.title, label: Text($0.image)) },
-                        isSelected: { $0 == model.settings.menuBarIcon },
-                        onTap: model.setMenuBarIcon
-                    )
+                    Picker("Menu bar icon", selection: Binding(
+                        get: { model.settings.menuBarIcon }, set: model.setMenuBarIcon
+                    )) {
+                        ForEach(MenuBarIcon.allCases, id: \.self) { icon in
+                            icon.image.help(icon.title).accessibilityLabel(icon.title).tag(icon)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .tint(.segment)
+                    .fixedSize()
                 }
             }
-            Section {
+            Card {
+                SettingRow(title: version, detail: updater.isEnabled ? nil : "Only released versions can update.") {
+                    Button(updater.availableVersion == nil ? "Check for Updates…" : "Update…", action: updater.check)
+                        .disabled(!updater.isEnabled)
+                }
+                SwitchRow(title: "Check for updates automatically", isOn: Binding(
+                    get: { updater.checksAutomatically }, set: updater.setChecksAutomatically
+                ))
+                .disabled(!updater.isEnabled)
+                SettingRow(title: "Diagnostics", detail: "Technical details for a bug report.") {
+                    Button(didCopy ? "Copied" : "Copy") {
+                        model.copyDiagnostics()
+                        didCopy = true
+                    }
+                }
+            }
+        }
+        .motion(value: updater.availableVersion)
+        .motion(value: didCopy)
+        .onAppear(perform: model.refreshLaunchesAtLogin)
+        .onAppActivation(perform: model.refreshLaunchesAtLogin)
+        .task(id: didCopy) {
+            guard didCopy, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            didCopy = false
+        }
+    }
+}
+
+// MARK: - Brightness
+
+struct BrightnessSettings: View {
+    let model: AppModel
+
+    private static let timeouts: [Double] = [5, 10, 30, 60, 300]
+
+    var body: some View {
+        Page {
+            if model.isSupported {
+                Card {
+                    BrightnessEditor(
+                        model: model,
+                        brightness: Binding(get: { model.settings.brightness }, set: model.setBrightness),
+                        manualLevel: model.level
+                    )
+                } footer: {
+                    // Only this cannot be seen from the controls themselves.
+                    if let reason = model.scheduleReason {
+                        Text("During \(reason), changes are temporary.")
+                    }
+                }
+            }
+            Card {
                 SettingRow(
                     title: "Turn off when idle",
                     detail: model.settings.wakesOnlyForTyping
-                        ? "Dimmed keys go dark until you type."
-                        : "Dimmed keys go dark until you type or move the pointer."
+                        ? "Until you type."
+                        : "Until you type or move the pointer."
                 ) {
                     Picker("Turn off when idle", selection: Binding(
                         get: { model.settings.idleTimeout }, set: model.setIdleTimeout
@@ -160,29 +323,10 @@ struct GeneralSettings: View {
                     ))
                 }
             }
-            Section {
-                SettingRow(title: version, detail: updater.isEnabled ? nil : "Only released versions can update.") {
-                    Button(updater.availableVersion == nil ? "Check for Updates…" : "Update…", action: updater.check)
-                        .disabled(!updater.isEnabled)
-                }
-                SwitchRow(title: "Check for updates automatically", isOn: Binding(
-                    get: { updater.checksAutomatically }, set: updater.setChecksAutomatically
-                ))
-                .disabled(!updater.isEnabled)
-                SettingRow(title: "Diagnostics", detail: "Technical details for a bug report.") {
-                    Button(didCopy ? "Copied" : "Copy") {
-                        model.copyDiagnostics()
-                        didCopy = true
-                    }
-                }
-            }
         }
-        .onAppear(perform: model.refreshLaunchesAtLogin)
-        .onAppActivation(perform: model.refreshLaunchesAtLogin)
-        .task(id: didCopy) {
-            guard didCopy, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
-            didCopy = false
-        }
+        .motion(value: model.settings)
+        .motion(value: model.scheduleReason)
+        .onAppear(perform: model.adoptSystemLevel)
     }
 }
 
@@ -194,8 +338,8 @@ struct ShortcutSettings: View {
     var body: some View {
         let modifiers = model.settings.brightnessKeyModifiers
         let isLocked = !model.canUseBrightnessKeys
-        Form {
-            Section {
+        Page {
+            Card {
                 if isLocked {
                     SettingRow(
                         title: "Allow Ember to use the brightness keys",
@@ -224,7 +368,7 @@ struct ShortcutSettings: View {
             } footer: {
                 fineSteps(modifiers).locked(isLocked)
             }
-            Section {
+            Card(title: "Custom shortcuts") {
                 ForEach(HotKeyAction.allCases) { action in
                     SettingRow(title: action.title) {
                         HotKeyRecorder(
@@ -234,12 +378,12 @@ struct ShortcutSettings: View {
                         )
                     }
                 }
-            } header: {
-                Text("Custom shortcuts")
             } footer: {
                 fineSteps((model.settings.hotKeys[.brighter] ?? model.settings.hotKeys[.dimmer])?.modifiers ?? [])
             }
         }
+        .motion(value: model.settings)
+        .motion(value: model.canUseBrightnessKeys)
         .onAppActivation(perform: model.applyHotKeys)
     }
 
@@ -255,8 +399,6 @@ struct ShortcutSettings: View {
                 KeyTile(modifier.symbol)
                 Text("for finer steps.")
             }
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -271,66 +413,88 @@ struct AutomationSettings: View {
     }
 
     var body: some View {
-        Form {
-            Section {
+        Page {
+            Card(title: "Dim automatically") {
+                trigger(.hours) {
+                    HStack(spacing: 6) {
+                        DatePicker("From", selection: schedule.start.timeOfDay, displayedComponents: .hourAndMinute)
+                        Text("to").foregroundStyle(.detail).fixedSize()
+                        DatePicker("To", selection: schedule.end.timeOfDay, displayedComponents: .hourAndMinute)
+                    }
+                    .datePickerStyle(.field)
+                    .padding(.trailing, 6)
+                }
+                trigger(.darkMode)
+                if model.hasNightShift { trigger(.nightShift) }
                 SettingRow(
-                    title: "Dim automatically",
-                    detail: model.settings.schedule.trigger == .never
-                        ? nil : "Your earlier brightness comes back afterwards."
+                    title: "Sleep or another Focus",
+                    detail: FocusFilter.isDimming ? "On now." : "In a Focus, add Ember under Focus Filters.",
+                    symbol: "moon"
                 ) {
-                    Picker("Dim automatically", selection: schedule.trigger) {
-                        Text("Never").tag(Schedule.Trigger.never)
-                        Text("At set times").tag(Schedule.Trigger.hours)
-                        Text("In Dark Mode").tag(Schedule.Trigger.darkMode)
+                    Button("Focus Settings…") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Focus-Settings.extension")!)
                     }
-                    .fixedSize()
                 }
-                if model.settings.schedule.trigger == .hours {
-                    SettingRow(title: "Hours") {
-                        HStack(spacing: 6) {
-                            DatePicker("From", selection: schedule.start.timeOfDay, displayedComponents: .hourAndMinute)
-                            Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                            DatePicker("To", selection: schedule.end.timeOfDay, displayedComponents: .hourAndMinute)
+            }
+            Card(title: "Brightness") {
+                BrightnessEditor(model: model, brightness: schedule.brightness, manualLevel: .standardDim)
+            }
+            Card(title: "Exceptions") {
+                ForEach(Condition.allCases, id: \.self) { condition in
+                    SettingRow(title: condition.title, symbol: condition.symbol) {
+                        Picker(condition.title, selection: Binding(
+                            get: { model.settings.reactions[condition] }, set: { model.setReaction($0, to: condition) }
+                        )) {
+                            Text("No change").tag(Reaction?.none)
+                            Text("Pause dimming").tag(Reaction?.some(.pause))
+                            Text("Turn keys off").tag(Reaction?.some(.turnOff))
                         }
-                    }
-                }
-                if model.settings.schedule.trigger != .never {
-                    SettingRow(
-                        title: "Brightness", detail: model.settings.schedule.level.name
-                    ) {
-                        LevelSlider(level: schedule.level, floorDuty: model.floorDuty)
-                            .frame(width: 220)
+                        .fixedSize()
                     }
                 }
             }
-            Section("Exceptions") {
-                exception("Pause dimming", .pause)
-                exception("Turn keys off", .turnOff)
-            }
         }
+        .motion(value: model.settings)
     }
 
-    /// A condition has one reaction at most, so choosing it here takes it away from the other row.
-    private func exception(_ title: String, _ reaction: Reaction) -> some View {
-        let chosen = Condition.allCases.filter { model.settings.reactions[$0] == reaction }
-        return SettingRow(title: title, detail: chosen.isEmpty ? nil : Self.sentence(chosen)) {
-            TilePicker(
-                options: Condition.allCases.map {
-                    .init(value: $0, name: $0.title, label: Text(Image(systemName: $0.symbol)))
-                },
-                isSelected: chosen.contains,
-                onTap: { model.setReaction(chosen.contains($0) ? nil : reaction, to: $0) }
-            )
+    /// - Parameter details: what there is to set about it, while it is on.
+    private func trigger(
+        _ trigger: Schedule.Trigger, @ViewBuilder details: () -> some View = { EmptyView() }
+    ) -> some View {
+        let isOn = model.settings.schedule.triggers.contains(trigger)
+        let isEmpty = trigger == .hours && isOn && model.settings.schedule.start == model.settings.schedule.end
+        return SettingRow(
+            title: trigger.title, detail: isEmpty ? "Choose two different times." : nil, symbol: trigger.symbol
+        ) {
+            if isOn { details().transition(.opacity.combined(with: .offset(x: 8))) }
+            Switch(title: trigger.title, isOn: Binding(get: { isOn }, set: { isOn in
+                var schedule = model.settings.schedule
+                if isOn { schedule.triggers.insert(trigger) } else { schedule.triggers.remove(trigger) }
+                model.setSchedule(schedule)
+            }))
         }
-    }
-
-    private static func sentence(_ conditions: [Condition]) -> String {
-        let list = conditions.map(\.situation).formatted(.list(type: .or))
-        return list.prefix(1).uppercased() + list.dropFirst()
     }
 }
 
 // MARK: - Names and symbols
+
+private extension Schedule.Trigger {
+    var title: String {
+        switch self {
+        case .hours: "Set times"
+        case .darkMode: "Dark Mode"
+        case .nightShift: "Night Shift"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .hours: "clock"
+        case .darkMode: "circle.lefthalf.filled"
+        case .nightShift: "sunset"
+        }
+    }
+}
 
 extension Condition {
     var title: String {
@@ -346,13 +510,6 @@ extension Condition {
         case .externalKeyboard: "keyboard"
         case .externalDisplay: "display"
         case .lowPowerMode: "battery.25percent"
-        }
-    }
-
-    fileprivate var situation: String {
-        switch self {
-        case .externalKeyboard, .externalDisplay: "with " + phrase
-        case .lowPowerMode: "in " + phrase
         }
     }
 

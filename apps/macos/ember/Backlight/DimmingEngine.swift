@@ -1,13 +1,15 @@
 import Foundation
 
-/// Runs a `LevelHolder` in real time and hands the backlight back to macOS when it stops.
+/// Holds any level without macOS interfering or remembering it, and hands the backlight back when it stops.
+/// Below the macOS minimum that takes a `LevelHolder`, run here in real time.
 ///
 /// All hardware access happens on one queue; the public methods return immediately.
 nonisolated final class DimmingEngine: @unchecked Sendable {
     enum Event {
         /// The dimmest duty macOS holds by itself, for `init` next time.
         case measuredFloor(duty: Double)
-        case holding(duty: Int)
+        /// Nil at levels macOS can hold, whose duty it picks.
+        case holding(duty: Int?)
         /// Another app or a system control set the brightness, and the engine let go.
         case overridden(brightness: Double)
     }
@@ -20,7 +22,9 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.ethanngai.ember.dimming", qos: .userInteractive)
     private let timer: DispatchSourceTimer
 
-    private var depth: Double?
+    private var target: KeyboardLevel?
+    /// Until then, a brightness other than a held native one is the daemon settling, not a user's choice.
+    private var settledAt: TimeInterval = 0
     private var floorDuty: Double?
     private var holder: (any LevelHolder)?
     private var darkReasons: Set<DarkReason> = []
@@ -38,19 +42,12 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
         timer.activate()
     }
 
-    /// Holds a level below the macOS minimum; `depth` 0 is the dimmest, 1 just under the minimum.
-    func hold(depth: Double) {
+    func hold(_ level: KeyboardLevel) {
         queue.async { [self] in
-            if self.depth == nil { claim() }
-            self.depth = depth
-            if let floorDuty, var holder {
-                let duty = Self.target(depth: depth, floorDuty: floorDuty)
-                guard duty != holder.target else { return }
-                holder.retarget(duty, now: Self.now)
-                self.holder = holder
-                onEvent(.holding(duty: duty))
-            }
-            run()
+            guard level != target else { return }
+            if target == nil { claim() }
+            target = level
+            if darkReasons.isEmpty { show() }
         }
     }
 
@@ -68,12 +65,15 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
     func setDark(_ isDark: Bool, because reason: DarkReason) {
         queue.async { [self] in
             let wasDark = !darkReasons.isEmpty
+            let wasAsleep = darkReasons.contains(.displayAsleep)
             if isDark { darkReasons.insert(reason) } else { darkReasons.remove(reason) }
-            guard depth != nil, wasDark == darkReasons.isEmpty else { return }
+            guard target != nil, wasDark == darkReasons.isEmpty else { return }
             if !wasDark {
                 endHold(at: 0, milliseconds: 250, commit: false)
             } else {
-                run()
+                show()
+                // Around a wake-up the daemon may apply its own ambient level.
+                if wasAsleep { settledAt = Self.now + 2 }
             }
         }
     }
@@ -86,6 +86,31 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
 
     private static func target(depth: Double, floorDuty: Double) -> Int {
         DutyScale.duty(forDepth: depth, floorDuty: Int(floorDuty.rounded()))
+    }
+
+    /// Starts or continues towards the target.
+    private func show() {
+        switch target {
+        case .dim(let depth):
+            if let floorDuty, var holder {
+                let duty = Self.target(depth: depth, floorDuty: floorDuty)
+                guard duty != holder.target else { return }
+                holder.retarget(duty, now: Self.now)
+                self.holder = holder
+                onEvent(.holding(duty: duty))
+            }
+            run()
+        case .native(let brightness):
+            // Longer than the pause between two steps of a glide, which blends them into one motion.
+            endHold(at: brightness, milliseconds: 150, commit: false)
+            settledAt = Self.now + 0.3
+            onEvent(.holding(duty: nil))
+        case .off:
+            endHold(at: 0, milliseconds: 250, commit: false)
+            onEvent(.holding(duty: nil))
+        case nil:
+            break
+        }
     }
 
     private func stopHolder() {
@@ -110,7 +135,7 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
     }
 
     private func run() {
-        guard let depth, darkReasons.isEmpty else { return }
+        guard case .dim(let depth) = target, darkReasons.isEmpty else { return }
         if holder == nil {
             if floorDuty == nil, let measured = MacOSFloor.measureDuty(of: backlight) {
                 floorDuty = measured
@@ -138,7 +163,13 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
     private func yieldIfOverridden() {
         // Ember wrote "off" for idle keys itself, so any other brightness is a choice. Not so while the display
         // sleeps: the daemon applies levels of its own around that.
-        if depth != nil, darkReasons == [.idle], let brightness = backlight.brightness,
+        if case .native(let held) = target, darkReasons.isEmpty {
+            guard let brightness = backlight.brightness, MacOSFloor.isForeign(brightness),
+                  abs(brightness - held) > 0.002
+            else { return }
+            return Self.now < settledAt ? show() : yield(to: brightness)
+        }
+        if target != nil, darkReasons == [.idle] || (darkReasons.isEmpty && target == .off), let brightness = backlight.brightness,
            MacOSFloor.isForeign(brightness) {
             return yield(to: brightness)
         }
@@ -168,7 +199,7 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
     }
 
     private func unclaim() {
-        depth = nil
+        target = nil
         stopHolder()
         backlight.observeBrightness(nil)
         backlight.setIdleDimmingSuspended(false)
@@ -178,7 +209,7 @@ nonisolated final class DimmingEngine: @unchecked Sendable {
 
     private func finish(_ brightness: Double) {
         endHold(at: brightness, milliseconds: 250, commit: true)
-        if depth != nil { unclaim() }
+        if target != nil { unclaim() }
     }
 
     private func schedule(at date: TimeInterval) {

@@ -29,6 +29,11 @@ private nonisolated final class LiveBacklight: KeyboardBacklight, @unchecked Sen
     var released: Double? { now { isCommitted ? $0.brightness : nil } }
     var isDark: Bool { duty == 0 }
 
+    func isShowing(_ level: KeyboardLevel) -> Bool {
+        guard case .native(let wanted) = level, let brightness else { return false }
+        return abs(brightness - wanted) < 0.0001
+    }
+
     func fade(to brightness: Double, milliseconds: Int, commit: Bool) {
         now {
             $0.fade(to: brightness, milliseconds: milliseconds, commit: commit)
@@ -45,6 +50,8 @@ private nonisolated final class LiveBacklight: KeyboardBacklight, @unchecked Sen
 private final class Rig {
     let backlight: LiveBacklight
     var met: Set<Condition> = []
+    var light: [LightSource: Double] = [.room: 0.5, .screen: 0.5]
+    var isNightShiftOn = false
     var sinceTyping = 0.0, sincePointer = 0.0
     private let suite = "ember.tests.automation-\(UUID())"
     private(set) var model: AppModel!
@@ -61,7 +68,9 @@ private final class Rig {
         model = AppModel(
             backlight: .success(backlight), store: store,
             readConditions: { [unowned self] in met },
-            secondsSinceInput: { [unowned self] in $0 == .typing ? sinceTyping : min(sinceTyping, sincePointer) }
+            secondsSinceInput: { [unowned self] in $0 == .typing ? sinceTyping : min(sinceTyping, sincePointer) },
+            readLight: { [unowned self] in light[$0] },
+            readNightShift: { [unowned self] in isNightShiftOn }
         )
         model.start()
     }
@@ -72,6 +81,17 @@ private final class Rig {
         NotificationCenter.default.post(name: .NSProcessInfoPowerStateDidChange, object: nil)
         try await settle()
     }
+
+    func setNightShift(_ isOn: Bool) async throws {
+        isNightShiftOn = isOn
+        NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
+        try await settle()
+    }
+
+    /// Long enough to notice different light and glide to it.
+    func adapt() async throws { try await Task.sleep(for: .seconds(8)) }
+
+    var depth: Double? { model.level.depth }
 
     func settle() async throws { try await Task.sleep(for: .seconds(1)) }
 
@@ -90,7 +110,7 @@ private final class Rig {
 struct AutomationTests {
     @Test(arguments: Condition.allCases) func pausesAndResumes(for condition: Condition) async throws {
         let rig = try Rig {
-            $0.level = .dim(depth: 0.5)
+            $0.brightness = .fixed(.dim(depth: 0.5))
             $0.systemBrightness = 0.3
             $0.reactions = [condition: .pause]
         }
@@ -105,7 +125,7 @@ struct AutomationTests {
 
     @Test(arguments: Condition.allCases) func turnsOffAndBackOn(for condition: Condition) async throws {
         let rig = try Rig {
-            $0.level = .dim(depth: 0.5)
+            $0.brightness = .fixed(.dim(depth: 0.5))
             $0.reactions = [condition: .turnOff]
         }
         defer { rig.finish() }
@@ -117,7 +137,7 @@ struct AutomationTests {
     }
 
     @Test func dimsWithoutDirectWrites() async throws {
-        let rig = try Rig(canSetDuty: false) { $0.level = .dim(depth: 0.5) }
+        let rig = try Rig(canSetDuty: false) { $0.brightness = .fixed(.dim(depth: 0.5)) }
         defer { rig.finish() }
         try await rig.settle()
         #expect(rig.isHolding)
@@ -128,7 +148,7 @@ struct AutomationTests {
 
     @Test func turningOffBeatsPausing() async throws {
         let rig = try Rig {
-            $0.level = .dim(depth: 0.5)
+            $0.brightness = .fixed(.dim(depth: 0.5))
             $0.reactions = [.externalKeyboard: .pause, .lowPowerMode: .turnOff]
         }
         defer { rig.finish() }
@@ -152,7 +172,7 @@ struct AutomationTests {
         let appearance = NSApp.appearance
         defer { NSApp.appearance = appearance }
         NSApp.appearance = NSAppearance(named: .aqua)
-        let rig = try Rig { $0.schedule = Schedule(trigger: .darkMode, level: .dim(depth: 0.2)) }
+        let rig = try Rig { $0.schedule = Schedule(triggers: [.darkMode], brightness: .fixed(.dim(depth: 0.2))) }
         defer { rig.finish() }
         rig.backlight.fade(to: 0.8, milliseconds: 0, commit: true)
         NSApp.appearance = NSAppearance(named: .darkAqua)
@@ -163,6 +183,115 @@ struct AutomationTests {
         #expect(rig.backlight.released == 0.8)
     }
 
+    @Test func followsNightShift() async throws {
+        let rig = try Rig { $0.schedule = Schedule(triggers: [.hours, .nightShift], start: 0, end: 0, brightness: .fixed(.dim(depth: 0.2))) }
+        defer { rig.finish() }
+        try await rig.setNightShift(true)
+        #expect(rig.isHolding && rig.model.level == .dim(depth: 0.2) && rig.model.scheduleEnd == nil)
+        try await rig.setNightShift(false)
+        #expect(rig.backlight.released == 0.5)
+    }
+
+    /// From below the macOS minimum to far above it and off, none of which macOS may remember.
+    @Test(arguments: LightSource.allCases) func followsTheCurve(source: LightSource) async throws {
+        let curve = try #require(LightCurve(positions: [0.1, 0.3, 0.9, 0.5, 0]))
+        let rig = try Rig {
+            $0.brightness = .following(source)
+            $0.systemBrightness = 0.3
+            $0.curves = [source: curve]
+        }
+        defer { rig.finish() }
+        try await rig.settle()
+        let bright = KeyboardLevel(sliderPosition: 0.9)
+        #expect(rig.model.level == bright && rig.backlight.isShowing(bright) && rig.backlight.released == nil)
+        rig.light[source] = 0
+        try await rig.adapt()
+        #expect(rig.model.level == KeyboardLevel(sliderPosition: 0.1) && rig.isHolding)
+        // Without a reading, everything stays.
+        rig.light[source] = nil
+        try await rig.settle()
+        #expect(rig.isHolding)
+        rig.light[source] = 1
+        try await rig.adapt()
+        #expect(rig.model.level == .off && rig.backlight.isDark && rig.backlight.released == nil)
+        rig.light[source] = 0.5
+        try await rig.adapt()
+        #expect(rig.backlight.isShowing(bright) && rig.model.isDimming)
+        rig.model.setDimming(false)
+        try await rig.settle()
+        #expect(rig.backlight.released == 0.3)
+    }
+
+    @Test func movingTheSliderStopsFollowing() async throws {
+        let rig = try Rig { $0.brightness = .following(.screen) }
+        defer { rig.finish() }
+        rig.model.setLevel(.dim(depth: 0.3))
+        rig.light[.screen] = 1
+        try await rig.adapt()
+        #expect(rig.depth == 0.3 && rig.model.settings.brightness == .fixed(.dim(depth: 0.3)))
+    }
+
+    @Test func catchesUpAfterAPause() async throws {
+        let rig = try Rig {
+            $0.brightness = .following(.room)
+            $0.reactions = [.externalDisplay: .pause]
+        }
+        defer { rig.finish() }
+        try await rig.change([.externalDisplay])
+        #expect(rig.backlight.released != nil)
+        rig.light[.room] = 0
+        try await rig.change([])
+        #expect(rig.model.level == LightCurve.standard(for: .room).level(ofStop: 0) && rig.isHolding)
+    }
+
+    @Test func settingAStopShowsItForAMoment() async throws {
+        let rig = try Rig { $0.brightness = .following(.room) }
+        defer { rig.finish() }
+        try await rig.settle()
+        let resting = rig.model.heldDuty
+        rig.model.setCurve(.dim(depth: 0), atStop: 0, for: .room)
+        try await Task.sleep(for: .seconds(0.7))
+        #expect(rig.backlight.duty == 1)
+        try await rig.settle()
+        #expect(rig.model.heldDuty == resting && rig.isHolding)
+        // Not while macOS is in charge.
+        rig.model.setLevel(.native(brightness: 0.5))
+        rig.model.setCurve(.dim(depth: 0.5), atStop: 0, for: .room)
+        try await rig.settle()
+        #expect(rig.backlight.released == 0.5)
+    }
+
+    @Test func changingLightLeavesIdleKeysDark() async throws {
+        let rig = try Rig {
+            $0.brightness = .following(.screen)
+            $0.idleTimeout = 0.2
+        }
+        defer { rig.finish() }
+        (rig.sinceTyping, rig.sincePointer) = (100, 100)
+        try await rig.settle()
+        #expect(rig.backlight.isDark)
+        rig.light[.screen] = 1
+        try await rig.adapt()
+        #expect(rig.backlight.isDark)
+        (rig.sinceTyping, rig.sincePointer) = (0, 0)
+        try await rig.settle()
+        #expect(!rig.backlight.isDark && rig.model.level == LightCurve.standard(for: .screen).level(ofStop: 4))
+    }
+
+    @Test func scheduleReplacesFollowingAndGivesItBack() async throws {
+        let rig = try Rig {
+            $0.brightness = .following(.room)
+            $0.schedule = Schedule(triggers: [.nightShift, .hours], start: 0, end: 0, brightness: .fixed(.dim(depth: 0.3)))
+        }
+        defer { rig.finish() }
+        try await rig.setNightShift(true)
+        rig.light[.room] = 1
+        try await rig.adapt()
+        #expect(rig.depth == 0.3)
+        try await rig.setNightShift(false)
+        #expect(rig.model.settings.brightness == .following(.room) && rig.model.level == LightCurve.standard(for: .room).level(ofStop: 4))
+    }
+
     @Test func followsTheHours() async throws {
         let rig = try Rig { _ in }
         defer { rig.finish() }
@@ -170,18 +299,18 @@ struct AutomationTests {
         let now = time.hour! * 60 + time.minute!
         let day = 24 * 60
         rig.model.setSchedule(Schedule(
-            trigger: .hours, start: (now + day - 60) % day, end: (now + 60) % day, level: .dim(depth: 0.2)
+            triggers: [.hours], start: (now + day - 60) % day, end: (now + 60) % day, brightness: .fixed(.dim(depth: 0.2))
         ))
         try await rig.settle()
         #expect(rig.isHolding && rig.model.scheduleEnd != nil)
-        rig.model.setSchedule(Schedule(trigger: .hours, start: (now + 60) % day, end: (now + 120) % day))
+        rig.model.setSchedule(Schedule(triggers: [.hours], start: (now + 60) % day, end: (now + 120) % day))
         try await rig.settle()
         #expect(rig.backlight.released == 0.5)
     }
 
     @Test(arguments: [false, true]) func pointerWakesIdleKeys(unlessOnlyTypingDoes onlyTyping: Bool) async throws {
         let rig = try Rig {
-            $0.level = .dim(depth: 0.5)
+            $0.brightness = .fixed(.dim(depth: 0.5))
             $0.idleTimeout = 0.2
             $0.wakesOnlyForTyping = onlyTyping
         }
@@ -204,7 +333,7 @@ struct AutomationTests {
 
     @Test func movingTheSliderLightsIdleKeys() async throws {
         let rig = try Rig {
-            $0.level = .dim(depth: 0.5)
+            $0.brightness = .fixed(.dim(depth: 0.5))
             $0.idleTimeout = 1.5
             $0.wakesOnlyForTyping = true
         }

@@ -36,27 +36,49 @@ private struct MenuBarLabel: View {
     let model: AppModel
     let updater: Updater
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var menu: StatusItemMenu?
+    /// On the way from one opacity to the other; nil at rest.
+    @State private var fading: Double?
+    @State private var fade: Task<Void, Never>?
 
     var body: some View {
-        let isDimming = model.heldDuty != nil
-        Image(nsImage: model.settings.menuBarIcon.menuBarImage(isDimming: isDimming))
+        let isDimming = model.isHolding
+        Image(nsImage: model.settings.menuBarIcon.menuBarImage(opacity: fading ?? Self.opacity(isDimming: isDimming)))
             .accessibilityLabel(isDimming ? "Ember, dimming" : "Ember")
             .onAppear {
                 if menu == nil { menu = StatusItemMenu(model: model, updater: updater, openSettings: openSettings) }
             }
+            .onChange(of: isDimming) { fadeIcon(isDimming: isDimming) }
+    }
+
+    /// Faded while macOS is in charge, like the system's own switched-off status icons.
+    private static func opacity(isDimming: Bool) -> Double { isDimming ? 1 : 0.45 }
+
+    /// By hand, because the menu bar does not animate its label.
+    private func fadeIcon(isDimming: Bool) {
+        fade?.cancel()
+        guard !reduceMotion else { return fading = nil }
+        let start = fading ?? Self.opacity(isDimming: !isDimming), end = Self.opacity(isDimming: isDimming)
+        fading = start
+        fade = Task {
+            for step in 1...10 {
+                guard (try? await Task.sleep(for: .milliseconds(16))) != nil else { return }
+                fading = start + (end - start) * Double(step) / 10
+            }
+            fading = nil
+        }
     }
 }
 
 private extension MenuBarIcon {
-    /// Faded while macOS is in charge, like the system's own switched-off status icons. The menu bar ignores
-    /// view modifiers on its label, so that has to be in the image.
-    func menuBarImage(isDimming: Bool) -> NSImage {
+    /// The menu bar ignores view modifiers on its label, so the opacity has to be in the image.
+    func menuBarImage(opacity: Double) -> NSImage {
         let icon = symbol.map { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
             ?? NSImage(named: "MenuBarIcon")
         guard let icon else { return NSImage() }
         let image = NSImage(size: icon.size, flipped: false) { rect in
-            icon.draw(in: rect, from: .zero, operation: .sourceOver, fraction: isDimming ? 1 : 0.45)
+            icon.draw(in: rect, from: .zero, operation: .sourceOver, fraction: opacity)
             return true
         }
         image.isTemplate = true

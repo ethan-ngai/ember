@@ -1,14 +1,16 @@
 import Foundation
 
 nonisolated struct EmberSettings: Equatable {
-    var level: KeyboardLevel = .native(brightness: KeyboardLevel.nativeMinimum)
+    var brightness = Brightness.fixed(.native(brightness: KeyboardLevel.nativeMinimum))
     /// What macOS was showing before Ember took over; restored when it lets go. Persisted so a crash
     /// does not leave the keyboard at a level the user never chose.
     var systemBrightness = KeyboardLevel.nativeMinimum
-    /// The dimmed level to return to when dimming is switched back on.
-    var lastDepth: Double?
-    /// The level to return to when the schedule ends; non-nil while it is in effect.
-    var levelBeforeSchedule: KeyboardLevel?
+    /// What to return to when dimming is switched back on.
+    var lastDimming: Dimming?
+    /// What to return to when the schedule ends; non-nil while it is in effect.
+    var brightnessBeforeSchedule: Brightness?
+    /// Read with `curve(for:)`.
+    var curves: [LightSource: LightCurve] = [:]
 
     var menuBarIcon = MenuBarIcon.flame
     /// Seconds without input before the keys go dark; nil keeps them lit.
@@ -23,9 +25,14 @@ nonisolated struct EmberSettings: Equatable {
     var schedule = Schedule()
     /// Conditions without an entry change nothing.
     var reactions: [Condition: Reaction] = [:]
+
+    func curve(for source: LightSource) -> LightCurve { curves[source] ?? .standard(for: source) }
 }
 
 nonisolated extension EmberSettings: Codable {
+    /// Up to 1.0.3 the brightness was always a level.
+    private enum OldKeys: CodingKey { case level, lastDepth, levelBeforeSchedule }
+
     /// Fills in whatever an older version did not save, instead of losing all of it.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -33,10 +40,16 @@ nonisolated extension EmberSettings: Codable {
             if let saved = try? container.decodeIfPresent(Value.self, forKey: key) { value = saved }
         }
         self.init()
-        read(.level, &level)
+        let old = try decoder.container(keyedBy: OldKeys.self)
+        if let level = try? old.decode(KeyboardLevel.self, forKey: .level) { brightness = .fixed(level) }
+        lastDimming = (try? old.decode(Double.self, forKey: .lastDepth)).map(Dimming.fixed)
+        brightnessBeforeSchedule = (try? old.decode(KeyboardLevel.self, forKey: .levelBeforeSchedule))
+            .map(Brightness.fixed)
+        read(.brightness, &brightness)
         read(.systemBrightness, &systemBrightness)
-        read(.lastDepth, &lastDepth)
-        read(.levelBeforeSchedule, &levelBeforeSchedule)
+        read(.lastDimming, &lastDimming)
+        read(.brightnessBeforeSchedule, &brightnessBeforeSchedule)
+        read(.curves, &curves)
         read(.menuBarIcon, &menuBarIcon)
         read(.idleTimeout, &idleTimeout)
         read(.wakesOnlyForTyping, &wakesOnlyForTyping)

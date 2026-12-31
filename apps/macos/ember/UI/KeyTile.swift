@@ -8,12 +8,12 @@ struct KeyTile: View {
 
     var body: some View {
         content
-            .font(.system(size: 11, weight: .medium, design: .rounded))
+            .font(.system(size: 11, weight: .medium))
             .foregroundStyle(.detail)
             .padding(.horizontal, 5)
             .frame(minWidth: 20, minHeight: 20)
-            .background(.tile, in: .rect(cornerRadius: 5))
-            .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(.tile) }
+            .background(.tile, in: .rect(cornerRadius: 6))
+            .transition(.pop)
     }
 }
 
@@ -45,35 +45,5 @@ struct ModifierTiles: View {
             }
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// A row of small buttons for choices that a symbol explains better than a word; names are in the tooltips.
-struct TilePicker<Value: Hashable>: View {
-    struct Option {
-        let value: Value
-        let name: String
-        let label: Text
-    }
-
-    let options: [Option]
-    let isSelected: (Value) -> Bool
-    let onTap: (Value) -> Void
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(options, id: \.value) { option in
-                let isSelected = isSelected(option.value)
-                Button { onTap(option.value) } label: {
-                    option.label
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
-                        .hoverTile(isOn: isSelected, width: 32, height: 24, in: .rect(cornerRadius: 6))
-                }
-                .buttonStyle(.plain)
-                .help(option.name)
-                .accessibilityLabel(option.name)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-        }
     }
 }

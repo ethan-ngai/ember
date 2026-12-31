@@ -9,7 +9,11 @@ nonisolated enum KeyboardLevel: Equatable, Codable {
     case native(brightness: Double)
 
     var isDim: Bool {
-        if case .dim = self { true } else { false }
+        depth != nil
+    }
+
+    var depth: Double? {
+        if case .dim(let depth) = self { depth } else { nil }
     }
 }
 

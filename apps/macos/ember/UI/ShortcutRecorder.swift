@@ -12,8 +12,10 @@ struct HotKeyRecorder: View {
         RecorderButton(
             prompt: "Press keys…", isSet: hotKey != nil, isRecording: $isRecording, onClear: { onRecord(nil) }
         ) { event in
-            guard event.type == .keyDown else { return }
-            if let hotKey = HotKey(event: event) { onRecord(hotKey) } else { NSSound.beep() }
+            guard event.type == .keyDown else { return true }
+            guard let hotKey = HotKey(event: event) else { return false }
+            onRecord(hotKey)
+            return true
         } label: {
             if let hotKey { KeyTiles(hotKey: hotKey) }
         }
@@ -33,13 +35,14 @@ struct ModifierRecorder: View {
         RecorderButton(
             prompt: "Hold keys…", isSet: !modifiers.isEmpty, isRecording: $isRecording, onClear: { onRecord([]) }
         ) { event in
-            guard event.type == .flagsChanged else { return NSSound.beep() }
+            guard event.type == .flagsChanged else { return false }
             let current = Set(event.modifierFlags)
             if !current.isEmpty {
                 held.formUnion(current)
             } else if !held.isEmpty {
                 onRecord(held)
             }
+            return true
         } label: {
             ModifierTiles(modifiers: modifiers)
         }
@@ -54,42 +57,41 @@ private struct RecorderButton<Label: View>: View {
     /// Owned by the parent, so that starting one recorder stops the others.
     @Binding var isRecording: Bool
     let onClear: () -> Void
-    let onEvent: (NSEvent) -> Void
+    /// Returns false for keys that cannot be a shortcut.
+    let onEvent: (NSEvent) -> Bool
     @ViewBuilder let label: Label
 
     @State private var monitor: Any?
     @State private var isHovered = false
+    @State private var rejections = 0
 
     var body: some View {
         HStack(spacing: 6) {
             if isSet, isHovered, !isRecording {
-                Button(action: onClear) {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Remove")
+                CloseButton(title: "Remove", action: onClear).transition(.pop)
             }
-            Button { isRecording.toggle() } label: {
-                Group {
-                    if isRecording {
-                        Text(prompt).foregroundStyle(Color.ember)
-                    } else if isSet {
+            ZStack(alignment: .trailing) {
+                if isSet, !isRecording {
+                    Button { isRecording = true } label: {
                         label
-                    } else {
-                        Text("Record").foregroundStyle(.secondary)
+                            .padding(4)
+                            .background(isHovered ? .hoveredTile : .clear, in: .rect(cornerRadius: 9))
+                            .contentShape(.rect)
                     }
+                    .buttonStyle(PressableStyle(scale: 0.95))
+                    .transition(.pop)
+                } else {
+                    Button(isRecording ? prompt : "Record") { isRecording.toggle() }
+                        .transition(.pop)
                 }
-                .padding(.horizontal, 8)
-                .frame(minWidth: isSet && !isRecording ? 0 : 72, minHeight: 28)
-                .background(isHovered ? .tile : .clear, in: .rect(cornerRadius: 7))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 7).strokeBorder(isRecording ? .ember : .tile)
-                }
-                .contentShape(.rect)
             }
-            .buttonStyle(BareButtonStyle())
+            .modifier(Shake(count: Double(rejections)))
+            .motion(.linear(duration: 0.3), value: rejections)
             .help(isRecording ? "Esc cancels, Delete removes" : "Click to change")
         }
+        .motion(value: isRecording)
+        .motion(value: isSet)
+        .motion(.touch, value: isHovered)
         .onHover { isHovered = $0 }
         .onChange(of: isRecording) { isRecording ? listen() : stopListening() }
         .onDisappear {
@@ -107,7 +109,11 @@ private struct RecorderButton<Label: View>: View {
             switch Int(event.keyCode) {
             case kVK_Escape where isPlainKey: isRecording = false
             case kVK_Delete where isPlainKey: onClear()
-            default: onEvent(event)
+            default:
+                if !onEvent(event) {
+                    NSSound.beep()
+                    rejections += 1
+                }
             }
             return event.type == .keyDown ? nil : event
         }
@@ -119,7 +125,16 @@ private struct RecorderButton<Label: View>: View {
     }
 }
 
-/// `plain` fades disabled buttons, on top of the fade of the row they are in.
-private struct BareButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label }
+/// Shakes its view from side to side each time `count` goes up by one.
+private nonisolated struct Shake: GeometryEffect {
+    var count: Double
+
+    var animatableData: Double {
+        get { count }
+        set { count = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: 4 * sin(count * 6 * .pi), y: 0))
+    }
 }

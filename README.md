@@ -14,7 +14,8 @@ In a dark room, even the lowest keyboard brightness can feel too bright. Ember i
 
 - **One slider.** Go from off to full brightness, including the levels below the macOS minimum.
 - **Keyboard shortcuts.** Hold Command and press a display brightness key to adjust the keyboard. You can also record your own shortcuts.
-- **Automatic dimming.** Pick a brightness for Dark Mode or set a schedule.
+- **Automatic dimming.** Pick a brightness for set times, Dark Mode, Night Shift, Sleep or any other Focus.
+- **Room light or screen.** Let the keys follow the light in the room or the built-in screen. You draw the curve between light and brightness. This uses the Mac’s light sensor, not the camera.
 - **Idle timer.** Choose how long the keys stay lit after you stop typing or moving the pointer, and whether the pointer alone lights them again.
 - **Exceptions.** Pause dimming or turn the keys off while an external keyboard or display is connected or while Low Power Mode is on.
 - **Control Center.** Ember steps aside when you adjust keyboard brightness there. When you quit Ember, it restores your previous brightness.

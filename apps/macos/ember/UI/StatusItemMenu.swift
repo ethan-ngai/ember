@@ -29,7 +29,7 @@ final class StatusItemMenu {
         model.adoptSystemLevel()
         let menu = NSMenu()
         menu.autoenablesItems = false
-        let toggle = add(model.level.isDim ? "Turn Off Dimming" : "Turn On Dimming", #selector(toggleDimming), to: menu)
+        let toggle = add(model.isDimming ? "Turn Off Dimming" : "Turn On Dimming", #selector(toggleDimming), to: menu)
         toggle.isEnabled = model.isSupported
         menu.addItem(.separator())
         add("Settings…", #selector(showSettings), key: ",", to: menu)
