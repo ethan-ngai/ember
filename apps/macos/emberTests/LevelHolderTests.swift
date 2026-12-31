@@ -64,6 +64,15 @@ struct LevelHolderTests {
         #expect(rig.backlight.writes - writes < 1200, "should write at most twice a second")
     }
 
+    @Test(arguments: Method.allCases) func glidesThroughTheFloorWithoutStalling(method: Method) {
+        var rig = Rig(method, target: 53)
+        for target in stride(from: 53, to: 3, by: -2) {
+            rig.retarget(target)
+            rig.run(for: 0.05)
+        }
+        #expect(rig.backlight.duty! < 10)
+    }
+
     @Test(arguments: Method.allCases, [1, 2, 5, 14, 27, 40, 53])
     func toleratesTimersHalfASecondLate(method: Method, target: Int) {
         var rig = Rig(method, target: target)

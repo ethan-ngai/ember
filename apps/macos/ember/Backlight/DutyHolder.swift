@@ -71,7 +71,9 @@ nonisolated struct DutyHolder: LevelHolder {
     mutating func retarget(_ newTarget: Int, now: TimeInterval) {
         guard newTarget != target else { return }
         target = newTarget
-        guard let fade else { return }
+        // On the way down to the floor from a normal level, let it arrive: restarting that fade for every new
+        // target of a glide would keep it from ever getting there.
+        guard let fade, fade.origin <= floorDuty else { return }
 
         let distance = Double(target) - fade.position(at: now)
         let direction: Direction = distance > 0 ? .up : .down
