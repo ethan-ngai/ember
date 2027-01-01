@@ -8,8 +8,6 @@ What is new for users in each version. `apps/macos/scripts/release.sh` shows a v
 - Combine set times, Dark Mode, Night Shift and any Focus, including Sleep. In System Settings, add Ember under Focus Filters for that Focus.
 - Ember now sets the backlight directly to hold dimmed levels. On Macs that do not allow this, it still uses fades.
 - A redesigned menu bar panel and Settings, with a tick for every step of the brightness slider.
-- Your settings from 1.0.3 carry over.
-- Clearer steps for replacing a brightness key permission that macOS no longer accepts.
 
 ## 1.0.3
 
