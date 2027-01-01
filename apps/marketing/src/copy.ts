@@ -92,5 +92,5 @@ export const copy = {
     copied: 'Copied',
     releases: 'All releases',
   },
-  footer: { source: 'Source', contributing: 'Contributing', issues: 'Report a problem', license: 'License', copyright: '© 2026 Ethan Ngai' },
+  footer: { source: 'Source', contributing: 'Contributing', issues: 'Report a problem', license: 'License', copyright: '© 2027 Ethan Ngai' },
 };
