@@ -2,6 +2,15 @@
 
 What is new for users in each version. `apps/macos/scripts/release.sh` shows a version's section in the update window and on its GitHub release.
 
+## 1.1
+
+- Draw a curve to let the keys follow the light in the room or the brightness of the built-in screen. Ember uses the ambient light sensor, not the camera, and needs no camera permission.
+- Combine set times, Dark Mode, Night Shift and any Focus, including Sleep. In System Settings, add Ember under Focus Filters for that Focus.
+- Ember now sets the backlight directly to hold dimmed levels. On Macs that do not allow this, it still uses fades.
+- A redesigned menu bar panel and Settings, with a tick for every step of the brightness slider.
+- Your settings from 1.0.3 carry over.
+- Clearer steps for replacing a brightness key permission that macOS no longer accepts.
+
 ## 1.0.3
 
 - Maintenance inside the app. Everything works as before.
