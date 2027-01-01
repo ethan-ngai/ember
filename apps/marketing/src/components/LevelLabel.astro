@@ -1,0 +1,57 @@
+---
+import { levelName, percentage } from '../lib/level';
+
+/** A level's name with its percentage beside it, as in `LevelSlider.swift`. Set through the `position` property. */
+interface Props {
+  position: number;
+}
+
+const { position } = Astro.props;
+---
+
+<level-label><span data-name>{levelName(position)}</span><small data-percent>{percentage(position)}</small></level-label>
+
+<style>
+  level-label {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35em;
+    white-space: nowrap;
+  }
+
+  small {
+    color: var(--app-detail);
+    font-size: 0.86em;
+    font-variant-numeric: tabular-nums;
+  }
+</style>
+
+<script>
+  import { levelName, percentage } from '../lib/level';
+  import { rollNumber } from '../lib/motion';
+
+  class LevelLabel extends HTMLElement {
+    #name = this.querySelector<HTMLElement>('[data-name]')!;
+    #percent = this.querySelector<HTMLElement>('[data-percent]')!;
+    #position = 0;
+
+    set position(position: number) {
+      if (position === this.#position) return;
+      const name = levelName(position);
+      if (this.#name.textContent !== name) {
+        this.#name.textContent = name;
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) this.#name.animate({ opacity: [0.2, 1] }, 180);
+      }
+      rollNumber(this.#percent, percentage(position), position > this.#position);
+      this.#position = position;
+    }
+  }
+
+  customElements.define('level-label', LevelLabel);
+
+  declare global {
+    interface HTMLElementTagNameMap {
+      'level-label': LevelLabel;
+    }
+  }
+</script>

@@ -1,0 +1,373 @@
+---
+import CloudMoon from '@lucide/astro/icons/cloud-moon';
+import Lamp from '@lucide/astro/icons/lamp';
+import Lightbulb from '@lucide/astro/icons/lightbulb';
+import Moon from '@lucide/astro/icons/moon';
+import Sun from '@lucide/astro/icons/sun';
+import SunDim from '@lucide/astro/icons/sun-dim';
+import SunMedium from '@lucide/astro/icons/sun-medium';
+import { CURVES, LIGHT, type Source } from '../lib/curve';
+
+/**
+ * `CurveEditor.swift`: a point to drag at every stop, and a dot at the light right now. The app reads the light;
+ * here, the dot can be dragged too, and a stop's name takes it there. Dispatches `light` whenever something moves.
+ */
+interface Props {
+  source: Source;
+}
+
+const { source } = Astro.props;
+const stops = {
+  room: [['Dark', Moon], ['Dusky', CloudMoon], ['Lamplight', Lamp], ['Bright', Lightbulb], ['Daylight', Sun]],
+  screen: [['Dimmest', SunDim], ['25%', SunDim], ['50%', SunMedium], ['75%', SunMedium], ['Brightest', Sun]],
+} as const;
+const names = { room: 'Room light', screen: 'Screen' };
+---
+
+<curve-editor data-source={source}>
+  <div class="plot" data-plot>
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <path class="fill" data-fill></path>
+      <path class="line" data-line></path>
+    </svg>
+    <span class="minimum">macOS minimum</span>
+    {CURVES.room.map(() => (
+      <span class="point" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100" data-point><i></i><b data-tag></b></span>
+    ))}
+    <span class="now" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow={LIGHT[source] * 100} aria-label={names[source]} data-now><i></i><b data-tag></b></span>
+  </div>
+  {Object.entries(stops).map(([id, all]) => (
+    <div class="stops" data-stops={id} data-label={names[id as Source]}>
+      {all.map(([name, Icon]) => <button type="button" class="pressable" data-stop><Icon /><span>{name}</span></button>)}
+    </div>
+  ))}
+</curve-editor>
+
+<style>
+  curve-editor { display: block; }
+
+  .plot {
+    position: relative;
+    block-size: 13.08em;
+    border-radius: 0.77em;
+    background: rgb(255 255 255 / 0.04);
+    cursor: default;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .plot svg {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    border-radius: inherit;
+    overflow: clip;
+  }
+
+  .fill { fill: rgb(255 255 255 / 0.06); }
+
+  .line {
+    fill: none;
+    stroke: rgb(255 255 255 / 0.68);
+    stroke-width: 0.154em;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .minimum {
+    position: absolute;
+    inset: auto 0 50%;
+    padding: 0 0 0.15em 0.75em;
+    border-block-end: 1px dashed rgb(255 255 255 / 0.18);
+    color: var(--app-detail);
+    font-size: 0.8em;
+    pointer-events: none;
+  }
+
+  .point, .now {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    inline-size: 2.75rem;
+    aspect-ratio: 1;
+    margin: -1.375rem;
+    border-radius: 50%;
+    outline: 0;
+    /* A finger on one of them moves it. Beside them, it scrolls the page. */
+    touch-action: none;
+  }
+
+  .now { z-index: 1; cursor: ew-resize; }
+
+  i {
+    inline-size: 1.08em;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 0.08em 0.3em rgb(0 0 0 / 0.5);
+    transition: scale var(--touch);
+  }
+
+  .point[data-hovered] i { scale: 1.15; }
+  .point[data-grabbed] i { scale: 1.3; }
+
+  .now i {
+    inline-size: 0.62em;
+    background: var(--ember);
+    box-shadow: 0 0 0 0.38em rgb(240 122 69 / 0.22);
+  }
+
+  .now[data-grabbed] i { scale: 1.25; }
+
+  /* A ring around the point. */
+  .point::after, .now::after {
+    content: '';
+    position: absolute;
+    inline-size: 1.7em;
+    aspect-ratio: 1;
+    border: 2px solid rgb(255 255 255 / 0.5);
+    border-radius: 50%;
+    opacity: 0;
+    transition: opacity var(--touch);
+  }
+
+  :focus-visible::after { opacity: 1; }
+
+  /* Names the level. Below its point where there is no room above. */
+  b {
+    position: absolute;
+    inset-block-end: calc(50% + 0.95em);
+    padding: 0.15em 0.55em;
+    border-radius: 1em;
+    background: rgb(62 63 66 / 0.94);
+    color: var(--app-text);
+    font-size: 0.86em;
+    font-weight: 500;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    scale: 0.8;
+    transition: opacity var(--touch), scale var(--touch);
+  }
+
+  [data-high] b { inset-block: calc(50% + 0.95em) auto; }
+  :is([data-hovered], [data-grabbed], :focus-visible) > b { opacity: 1; scale: 1; }
+
+  .stops {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    margin-block-start: 0.4em;
+  }
+
+  .stops button {
+    display: grid;
+    justify-items: center;
+    gap: 0.25em;
+    padding: 0.35em 0 0;
+    color: var(--app-detail);
+    font-size: 0.86em;
+  }
+
+  .stops button:active { scale: 0.95; }
+  .stops button:is([data-hovered], :hover) { color: var(--app-text); }
+  .stops :global(svg) { inline-size: 1.3em; block-size: 1.3em; }
+  [data-source='room'] [data-stops='screen'],
+  [data-source='screen'] [data-stops='room'] { display: none; }
+</style>
+
+<script>
+  import { CURVES, LIGHT, positionAt, type Source } from '../lib/curve';
+  import { NATIVE_START, levelName, normalize, stepped } from '../lib/level';
+  import { FOLLOW, LEVEL, Springs } from '../lib/spring';
+
+  /** Percent of the plot's height that is left above and below, for points at the ends. */
+  const INSET = 7.06;
+  const top = (position: number) => 100 - INSET - position * (100 - 2 * INSET);
+  /** Stops are in the middle of equal columns. */
+  const left = (amount: number) => 10 + amount * 80;
+  /** Pixels before it is known what is dragged where the light covers a point. */
+  const SLOP = 4;
+  /** Of the light, when it is sent somewhere. */
+  const DUSK = { response: 0.7, damping: 1 };
+
+  const limit = (share: number) => Math.min(Math.max(share, 0), 1);
+
+  class CurveEditor extends HTMLElement {
+    #plot = this.querySelector<HTMLElement>('[data-plot]')!;
+    #points = [...this.querySelectorAll<HTMLElement>('[data-point]')];
+    #now = this.querySelector<HTMLElement>('[data-now]')!;
+    #line = this.querySelector('[data-line]')!;
+    #fill = this.querySelector('[data-fill]')!;
+    #curves: Record<Source, number[]> = { room: [...CURVES.room], screen: [...CURVES.screen] };
+    #light = { ...LIGHT };
+    /** The positions of the stops, then the light. */
+    #springs = new Springs([...CURVES[this.source], LIGHT[this.source]], (values) => this.#draw(values));
+    #drag: { target: HTMLElement; x: number; y: number; stop: number | 'light' | undefined } | undefined;
+
+    connectedCallback() {
+      const plot = this.#plot;
+      plot.addEventListener('pointerdown', (event) => this.#grab(event));
+      plot.addEventListener('pointermove', (event) => this.#move(event));
+      plot.addEventListener('pointerleave', () => this.#hover());
+      plot.addEventListener('lostpointercapture', () => {
+        this.#drag?.target.removeAttribute('data-grabbed');
+        this.#drag = undefined;
+        this.#springs.redraw();
+      });
+      this.#points.forEach((point, stop) => point.addEventListener('keydown', (event) => {
+        const way = this.#way(event);
+        if (way) this.#setStop(stop, stepped(this.#curve[stop]!, way > 0));
+      }));
+      this.#now.addEventListener('keydown', (event) => {
+        const way = this.#way(event);
+        if (way) this.setLight(this.#light[this.source] + way * 0.05, LEVEL);
+      });
+      for (const stops of this.querySelectorAll('[data-stops]')) {
+        stops.querySelectorAll('[data-stop]').forEach((button, stop) => {
+          button.addEventListener('click', () => this.setLight(stop / 4, DUSK));
+        });
+      }
+      this.#springs.redraw();
+    }
+
+    get source() {
+      return this.dataset.source as Source;
+    }
+
+    set source(source: Source) {
+      if (source === this.source) return;
+      this.dataset.source = source;
+      this.#now.setAttribute('aria-label', this.querySelector<HTMLElement>(`[data-stops="${source}"]`)!.dataset.label!);
+      this.#sendAll();
+      this.#springs.send(5, this.#light[source], LEVEL);
+    }
+
+    get isChanged() {
+      return this.#curve.some((position, stop) => position !== CURVES[this.source][stop]);
+    }
+
+    reset() {
+      this.#curves[this.source] = [...CURVES[this.source]];
+      this.#sendAll();
+    }
+
+    /** Without a motion, it is there at once. */
+    setLight(amount: number, motion?: typeof LEVEL) {
+      this.#light[this.source] = limit(amount);
+      this.#springs.send(5, limit(amount), motion);
+    }
+
+    /** Draws and dispatches again, for whoever has not listened. */
+    refresh() {
+      this.#springs.redraw();
+    }
+
+    get #curve() {
+      return this.#curves[this.source];
+    }
+
+    #sendAll() {
+      this.#curve.forEach((position, stop) => this.#springs.send(stop, position, LEVEL));
+    }
+
+    #setStop(stop: number, position: number, motion = LEVEL) {
+      this.#curve[stop] = position;
+      this.#springs.send(stop, position, motion);
+    }
+
+    #way(event: KeyboardEvent) {
+      const { key } = event;
+      const way = ['ArrowUp', 'ArrowRight'].includes(key) ? 1 : ['ArrowDown', 'ArrowLeft'].includes(key) ? -1 : 0;
+      if (way) event.preventDefault();
+      return way;
+    }
+
+    /** The share of the plot at a pointer, and the stop in whose column it is. */
+    #place({ clientX, clientY }: PointerEvent) {
+      const { x, y, width, height } = this.#plot.getBoundingClientRect();
+      const across = (clientX - x) / width;
+      return { across, down: (clientY - y) / height, stop: Math.min(Math.max(Math.floor(across * 5), 0), 4) };
+    }
+
+    #grab(event: PointerEvent) {
+      if (event.button !== 0) return;
+      const touched = (event.target as Element).closest<HTMLElement>('[data-point], [data-now]');
+      if (!touched && event.pointerType !== 'mouse') return;
+      event.preventDefault();
+      const isLight = touched === this.#now;
+      // The columns are the stops', whatever is hit in them.
+      const { stop } = this.#place(event);
+      const target = isLight ? this.#now : this.#points[stop]!;
+      target.focus({ preventScroll: true });
+      target.setPointerCapture(event.pointerId);
+      target.setAttribute('data-grabbed', '');
+      this.#drag = { target, x: event.clientX, y: event.clientY, stop: isLight ? undefined : stop };
+      if (!isLight) this.#move(event);
+    }
+
+    #move(event: PointerEvent) {
+      const drag = this.#drag;
+      const { across, down, stop } = this.#place(event);
+      if (!drag) {
+        if (event.pointerType === 'mouse') this.#hover((event.target as Element).closest('[data-now]') ? this.#now : this.#points[stop]);
+        return;
+      }
+      if (drag.stop === undefined) {
+        const x = Math.abs(event.clientX - drag.x), y = Math.abs(event.clientY - drag.y);
+        if (Math.max(x, y) < SLOP) return;
+        const light = this.#light[this.source] * 4;
+        // Light goes from side to side. Up and down is for the point below it, if there is one.
+        drag.stop = y > x && Math.abs(light - Math.round(light)) < 0.12 ? Math.round(light) : 'light';
+      }
+      if (drag.stop === 'light') return this.setLight((across - 0.1) / 0.8, FOLLOW);
+      const position = limit((100 - INSET - down * 100) / (100 - 2 * INSET));
+      // Catches on the macOS minimum.
+      this.#setStop(drag.stop, Math.abs(position - NATIVE_START) < 0.02 ? NATIVE_START : normalize(position), FOLLOW);
+    }
+
+    #hover(target?: HTMLElement) {
+      const buttons = this.querySelectorAll(`[data-stops="${this.source}"] [data-stop]`);
+      this.#now.toggleAttribute('data-hovered', target === this.#now);
+      this.#points.forEach((point, stop) => {
+        point.toggleAttribute('data-hovered', point === target);
+        buttons[stop]!.toggleAttribute('data-hovered', point === target);
+      });
+    }
+
+    #draw(values: readonly number[]) {
+      const curve = values.slice(0, 5), amount = values[5]!;
+      const places = Array.from({ length: 81 }, (_, i) => `${10 + i} ${top(positionAt(curve, i / 80)).toFixed(2)}`);
+      const path = `M0 ${top(curve[0]!)}L${places.join(' ')} 100 ${top(curve[4]!)}`;
+      this.#line.setAttribute('d', path);
+      this.#fill.setAttribute('d', `${path}V100H0Z`);
+
+      const names = this.querySelectorAll(`[data-stops="${this.source}"] span`);
+      const put = (element: HTMLElement, x: number, position: number, text: string) => {
+        element.style.left = `${x}%`;
+        element.style.top = `${top(position)}%`;
+        element.toggleAttribute('data-high', top(position) < 20);
+        const tag = element.querySelector('[data-tag]')!;
+        if (tag.textContent !== text) tag.textContent = text;
+        element.setAttribute('aria-valuetext', text);
+      };
+      this.#points.forEach((point, stop) => {
+        put(point, left(stop / 4), curve[stop]!, levelName(this.#curve[stop]!));
+        point.setAttribute('aria-label', names[stop]!.textContent!);
+        point.setAttribute('aria-valuenow', String(Math.round(this.#curve[stop]! * 100)));
+      });
+      const position = normalize(positionAt(curve, amount));
+      put(this.#now, left(amount), position, `Now: ${levelName(position)}`);
+      this.#now.setAttribute('aria-valuenow', String(Math.round(amount * 100)));
+      this.dispatchEvent(new CustomEvent('light', { detail: { amount, position }, bubbles: true }));
+    }
+  }
+
+  customElements.define('curve-editor', CurveEditor);
+
+  declare global {
+    interface HTMLElementTagNameMap {
+      'curve-editor': CurveEditor;
+    }
+  }
+</script>

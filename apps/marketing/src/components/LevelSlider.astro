@@ -1,8 +1,8 @@
 ---
-import { DETENTS, STANDARD_DIM, levelName } from '../lib/level';
+import { STANDARD_DIM, levelName } from '../lib/level';
 
 /**
- * The app's slider: a native range input under a drawing of `LevelSlider.swift`. Sizes are in em, 13px in
+ * The app's slider: a native range input over a drawing of `LevelSlider.swift`. Sizes are in em, 13 points in
  * the app. Dispatches `level` with the position; set it through the `position` property.
  */
 interface Props {
@@ -13,68 +13,32 @@ interface Props {
 const { label, position = STANDARD_DIM } = Astro.props;
 ---
 
-<level-slider style={`--position: ${position}`}>
-  <span class="fill"></span>
-  {DETENTS.map((detent) => <span class="detent" style={`--at: ${detent}`} />)}
-  <span class="thumb"></span>
+<level-slider data-position={position}>
+  <canvas></canvas>
   <input type="range" min="0" max="1" step="0.001" value={position} aria-label={label} aria-valuetext={levelName(position)} />
 </level-slider>
 
 <style>
   level-slider {
-    --height: 1.7em;
-    --inset: calc(var(--height) / 2);
-    --travel: calc(100% - var(--height));
-    --thumb: calc(var(--inset) + var(--position) * var(--travel));
-
     position: relative;
     display: block;
-    block-size: var(--height);
-    border-radius: 99em;
-    background: rgb(255 255 255 / 0.16);
+    block-size: 2em;
+    border-radius: 0.2em;
   }
 
-  .fill {
+  canvas {
     position: absolute;
     inset: 0;
-    border-radius: inherit;
-    background: linear-gradient(90deg, var(--coal), var(--ember) 50%, var(--flame));
-    clip-path: inset(0 calc(100% - var(--thumb) - var(--inset)) 0 0 round 99em);
-  }
-
-  level-slider[data-off] .fill {
-    opacity: 0;
-  }
-
-  .detent,
-  .thumb {
-    position: absolute;
-    inset-block-start: 50%;
-    border-radius: 50%;
-    translate: -50% -50%;
-  }
-
-  .detent {
-    inset-inline-start: calc(var(--inset) + var(--at) * var(--travel));
-    inline-size: 0.3em;
-    aspect-ratio: 1;
-    background: rgb(255 255 255 / 0.36);
-  }
-
-  .thumb {
-    inset-inline-start: var(--thumb);
-    inline-size: 1.38em;
-    aspect-ratio: 1;
-    background: #fff;
-    box-shadow: 0 0.04em 0.2em rgb(0 0 0 / 0.4);
+    inline-size: 100%;
+    block-size: 100%;
   }
 
   input {
     position: absolute;
     /* Taller than it looks, for touch. */
-    inset: -0.8em 0;
+    inset: -0.5em 0;
     inline-size: 100%;
-    block-size: calc(100% + 1.6em);
+    block-size: calc(100% + 1em);
     margin: 0;
     opacity: 0;
     cursor: pointer;
@@ -82,47 +46,111 @@ const { label, position = STANDARD_DIM } = Astro.props;
   }
 
   level-slider:has(:focus-visible) {
-    outline: 2px solid var(--ember);
-    outline-offset: 3px;
+    outline: 2px solid rgb(255 255 255 / 0.5);
+    outline-offset: 0.3em;
   }
 </style>
 
 <script>
-  import { DETENTS, levelName, normalize, stepped } from '../lib/level';
+  import { DETENTS, isDim, levelName, normalize, stepped } from '../lib/level';
+  import { LEVEL, Springs, TOUCH } from '../lib/spring';
   import { dragByTouch } from '../lib/touch-range';
+
+  /** In points of the app. */
+  const HEIGHT = 26, WIDTH = 2, SPACING = 5, SNAP = 4;
 
   class LevelSlider extends HTMLElement {
     #input = this.querySelector('input')!;
+    #canvas = this.querySelector('canvas')!;
+    #position = Number(this.dataset.position);
+    /** Along the slider, and kept when the pointer leaves, for the ticks to sink back where it was. */
+    #pointer = 0;
+    /** The position, how much of the chosen tick is ember, and how far the ticks under the pointer rise. */
+    #springs = new Springs([this.#position, isDim(this.#position) ? 1 : 0, 0], (values) => this.#draw(values));
 
     connectedCallback() {
-      dragByTouch(this.#input, () => this.clientHeight / 2);
-      this.#input.addEventListener('input', () => {
-        const position = Number(this.#input.value);
-        const reach = 6 / this.clientWidth;
+      const input = this.#input;
+      dragByTouch(input, () => this.#scale * WIDTH / 2);
+      input.addEventListener('input', () => {
+        const position = Number(input.value);
+        this.#pointer = position;
+        const reach = (SNAP * this.#scale) / this.clientWidth;
         this.#choose(DETENTS.find((detent) => Math.abs(detent - position) <= reach) ?? normalize(position));
       });
-      this.#input.addEventListener('keydown', (event) => {
+      input.addEventListener('keydown', (event) => {
         const up = ['ArrowRight', 'ArrowUp'].includes(event.key);
         if (!up && !['ArrowLeft', 'ArrowDown'].includes(event.key)) return;
         event.preventDefault();
-        this.#choose(stepped(this.position, up));
+        this.#choose(stepped(this.#position, up));
       });
+      input.addEventListener('pointermove', ({ clientX }) => {
+        const { left, width } = input.getBoundingClientRect();
+        this.#pointer = Math.min(Math.max((clientX - left) / width, 0), 1);
+        this.#springs.send(2, 1, TOUCH);
+      });
+      for (const type of ['pointerleave', 'pointercancel']) {
+        input.addEventListener(type, () => this.#springs.send(2, 0, TOUCH));
+      }
+      new ResizeObserver(() => {
+        // Now, as a canvas is empty once its size has changed.
+        this.#canvas.width = Math.round(this.clientWidth * devicePixelRatio);
+        this.#canvas.height = Math.round(this.clientHeight * devicePixelRatio);
+        this.#draw(this.#springs.values);
+      }).observe(this);
     }
 
     get position() {
-      return Number(this.style.getPropertyValue('--position'));
+      return this.#position;
     }
 
     set position(position: number) {
-      this.style.setProperty('--position', String(position));
-      this.toggleAttribute('data-off', position === 0);
+      this.#position = position;
       this.#input.value = String(position);
       this.#input.setAttribute('aria-valuetext', levelName(position));
+      this.#springs.send(0, position, LEVEL);
+      this.#springs.send(1, isDim(position) ? 1 : 0, LEVEL);
     }
 
     #choose(position: number) {
+      // Browsers move the input to the pointer by themselves.
       this.position = position;
       this.dispatchEvent(new CustomEvent('level', { detail: position, bubbles: true }));
+    }
+
+    /** Pixels for each of the app's points. */
+    get #scale() {
+      return this.clientHeight / HEIGHT;
+    }
+
+    /** `LevelTicks` of `LevelSlider.swift`. */
+    #draw([position, glow, lift]: readonly number[]) {
+      const context = this.#canvas.getContext('2d')!;
+      const scale = this.#scale * devicePixelRatio;
+      const width = this.#canvas.width / scale;
+      if (!width) return;
+      context.setTransform(scale, 0, 0, scale, 0, 0);
+      context.clearRect(0, 0, width, HEIGHT);
+      // An odd number of ticks, so that one is in the middle, where macOS stops.
+      const last = 2 * Math.round(width / SPACING / 2);
+      const place = position! * last;
+      const isOff = this.#position === 0;
+      for (let tick = 0; tick <= last; tick++) {
+        const share = tick / last;
+        const isChosen = tick === Math.round(place);
+        const resting = tick === last / 2 ? 15 : 5 + 7 * share;
+        // The ones beside it rise a little too, so that it moves smoothly from one to the next.
+        const rise = Math.max(0, 1 - Math.abs(tick - place) / 1.5);
+        const swell = lift! * Math.max(0, 1 - Math.abs(tick - this.#pointer * last) / 4);
+        const height = Math.min(resting + (HEIGHT - resting) * (isChosen ? 1 : rise * 0.5) + 5 * swell, HEIGHT);
+        const opacity = isChosen && isOff ? 0.6 : tick <= Math.round(place) && !isOff ? 0.95 : 0.26 + 0.2 * swell;
+        const ember = isChosen ? Math.min(Math.max(glow!, 0), 1) : 0;
+        context.beginPath();
+        context.roundRect(share * (width - WIDTH), HEIGHT - height, WIDTH, height, WIDTH / 2);
+        context.fillStyle = `rgb(255 255 255 / ${opacity * 0.88 * (1 - ember)})`;
+        context.fill();
+        context.fillStyle = `rgb(240 122 69 / ${ember})`;
+        context.fill();
+      }
     }
   }
 

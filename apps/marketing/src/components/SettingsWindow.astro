@@ -2,73 +2,67 @@
 import BatteryLow from '@lucide/astro/icons/battery-low';
 import Clock from '@lucide/astro/icons/clock';
 import Command from '@lucide/astro/icons/command';
+import Contrast from '@lucide/astro/icons/contrast';
 import Keyboard from '@lucide/astro/icons/keyboard';
 import Monitor from '@lucide/astro/icons/monitor';
+import Moon from '@lucide/astro/icons/moon';
 import Settings from '@lucide/astro/icons/settings';
-import LevelSlider from './LevelSlider.astro';
+import Sun from '@lucide/astro/icons/sun';
+import Sunset from '@lucide/astro/icons/sunset';
+import BrightnessEditor from './BrightnessEditor.astro';
 import PopUp from './PopUp.astro';
 import TimeField from './TimeField.astro';
 
 /** A working copy of the Automation pane in `SettingsView.swift`, with the app's own wording. */
-const conditions = [
-  { id: 'externalKeyboard', name: 'External keyboard', situation: 'with an external keyboard', Icon: Keyboard },
-  { id: 'externalDisplay', name: 'External display', situation: 'with an external display', Icon: Monitor },
-  { id: 'lowPowerMode', name: 'Low Power Mode', situation: 'in Low Power Mode', Icon: BatteryLow },
-];
 const triggers = [
-  { value: 'never', name: 'Never' },
-  { value: 'hours', name: 'At set times' },
-  { value: 'darkMode', name: 'In Dark Mode' },
+  { id: 'hours', name: 'Set times', isOn: true, Icon: Clock },
+  { id: 'darkMode', name: 'Dark Mode', isOn: false, Icon: Contrast },
+  { id: 'nightShift', name: 'Night Shift', isOn: false, Icon: Sunset },
+];
+const conditions = [
+  { id: 'externalKeyboard', name: 'External keyboard', reaction: 'turnOff', Icon: Keyboard },
+  { id: 'externalDisplay', name: 'External display', reaction: 'pause', Icon: Monitor },
+  { id: 'lowPowerMode', name: 'Low Power Mode', reaction: 'none', Icon: BatteryLow },
 ];
 const reactions = [
-  { id: 'pause', title: 'Pause dimming', chosen: ['externalDisplay'] },
-  { id: 'turnOff', title: 'Turn keys off', chosen: ['externalKeyboard'] },
+  { value: 'none', name: 'No change' },
+  { value: 'pause', name: 'Pause dimming' },
+  { value: 'turnOff', name: 'Turn keys off' },
 ];
 ---
 
 <div class="window" data-settings>
   <div class="sidebar" aria-hidden="true">
     <div class="lights"><i></i><i></i><i></i></div>
-    <span><Settings />General</span>
-    <span><Command />Shortcuts</span>
+    <span><Sun />Brightness</span>
     <span class="selected"><Clock />Automation</span>
+    <span><Command />Shortcuts</span>
+    <span><Settings />General</span>
   </div>
   <div class="pane">
     <strong class="title">Automation</strong>
-    <div class="group">
-      <div class="row">
-        <div>
-          <span id="trigger-label">Dim automatically</span>
-          <div class="fold" data-when><small>Your earlier brightness comes back afterwards.</small></div>
+    <strong>Dim automatically</strong>
+    <div class="card">
+      {triggers.map(({ id, name, isOn, Icon }) => (
+        <div class="row">
+          <Icon /><span class="name">{name}</span>
+          {id === 'hours' && <div class="times" data-hours><TimeField label="From" minutes={22 * 60} /><span aria-hidden="true">to</span><TimeField label="To" minutes={7 * 60} /></div>}
+          <button class="switch" type="button" role="switch" aria-checked={isOn ? 'true' : 'false'} aria-label={name} data-trigger={id}></button>
         </div>
-        <PopUp id="trigger" labelledby="trigger-label" options={triggers} value="hours" />
-      </div>
-      <div class="fold" data-hours>
-        <div><div class="row">
-          <span>Hours</span>
-          <div class="times"><TimeField label="From" minutes={22 * 60} /><span aria-hidden="true">to</span><TimeField label="To" minutes={7 * 60} /></div>
-        </div></div>
-      </div>
-      <div class="fold" data-when>
-        <div><div class="row">
-          <div><span>Brightness</span><small data-level-name>Dim</small></div>
-          <div class="slider"><LevelSlider label="Brightness while dimmed automatically" /></div>
-        </div></div>
+      ))}
+      <div class="row">
+        <Moon />
+        <div class="name">Sleep or another Focus<small>In a Focus, add Ember under Focus Filters.</small></div>
       </div>
     </div>
-    <strong class="heading">Exceptions</strong>
-    <div class="group">
-      {reactions.map(({ id, title, chosen }) => (
-        <div class="row" data-reaction={id}>
-          <div class="reaction">
-            <span>{title}</span>
-            <div class="fold" data-reason><small data-sentence /></div>
-          </div>
-          <div class="tiles">
-            {conditions.map(({ id: condition, name, situation, Icon }) => (
-              <button type="button" title={name} aria-label={`${title}: ${name}`} aria-pressed={String(chosen.includes(condition)) as 'true' | 'false'} data-condition={condition} data-situation={situation}><Icon /></button>
-            ))}
-          </div>
+    <strong>Brightness</strong>
+    <div class="card"><BrightnessEditor /></div>
+    <strong>Exceptions</strong>
+    <div class="card">
+      {conditions.map(({ id, name, reaction, Icon }) => (
+        <div class="row">
+          <Icon /><span class="name" id={`${id}-label`}>{name}</span>
+          <PopUp id={id} labelledby={`${id}-label`} options={reactions} value={reaction} />
         </div>
       ))}
     </div>
@@ -76,194 +70,171 @@ const reactions = [
 </div>
 
 <style>
+  /* Sizes are in em, 13 points in the app. */
   .window {
     display: grid;
-    grid-template-columns: 12.5rem 1fr;
-    min-block-size: 33rem;
-    border-radius: 1.4rem;
-    background: var(--grain), #131415;
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.08), 0 2.5rem 5rem rgb(0 0 0 / 0.5);
+    grid-template-columns: 11.5em 1fr;
+    border-radius: 1.1em;
+    background: var(--grain), var(--app-ground);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1), 0 2.5rem 5rem rgb(0 0 0 / 0.5);
+    color: var(--app-text);
     font-family: var(--system-font);
     font-size: 1rem;
-    line-height: 1.35;
+    line-height: 1.3;
   }
 
   .sidebar {
     display: grid;
     align-content: start;
-    gap: 0.2rem;
-    margin: 0.6rem 0 0.6rem 0.6rem;
-    padding: 0.9rem 0.7rem;
-    border-radius: 1rem;
-    background: rgb(255 255 255 / 0.045);
+    padding: 0.75em 0.77em;
+    border-inline-end: 1px solid rgb(255 255 255 / 0.08);
   }
 
   .sidebar span {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
-    padding: 0.45rem 0.6rem;
-    border-radius: 0.6rem;
+    gap: 0.6em;
+    block-size: 2.46em;
+    padding-inline: 0.75em;
+    border-radius: 0.62em;
+    font-weight: 500;
   }
 
   .sidebar :global(svg) {
-    inline-size: 1.1rem;
-    block-size: 1.1rem;
-    color: rgb(255 255 255 / 0.7);
+    inline-size: 1.2em;
+    block-size: 1.2em;
+    color: rgb(255 255 255 / 0.55);
   }
 
-  .sidebar .selected { background: rgb(255 255 255 / 0.1); }
-  .sidebar .selected :global(svg) { color: var(--ember); }
+  .sidebar .selected { background: #e08250; color: #fff; font-weight: 600; }
+  .sidebar .selected :global(svg) { color: #fff; }
 
   .lights {
     display: flex;
-    gap: 0.5rem;
-    padding: 0 0.3rem 1rem;
+    gap: 0.62em;
+    padding-block-end: 1.5em;
   }
 
   .lights i {
-    inline-size: 0.8rem;
+    inline-size: 0.95em;
     aspect-ratio: 1;
     border-radius: 50%;
     background: #ff5f57;
   }
 
   .lights i:nth-child(2) { background: #febc2e; }
-  .lights i:nth-child(3) { background: #28c840; }
+  .lights i:nth-child(3) { background: #454545; }
 
-  .pane {
-    padding: 1.35rem 1.5rem 1.75rem;
-  }
+  .pane { padding: 0.75em 1.54em 1.54em; }
 
-  .title {
+  .pane > strong {
     display: block;
-    margin-block-end: 1.4rem;
-    font-size: 1.1rem;
+    margin: 1.4em 1.23em 0.6em;
+    font-weight: 600;
   }
 
-  .heading {
-    display: block;
-    margin: 1.7rem 0.3rem 0.6rem;
-  }
-
-  .group {
-    border-radius: 0.85rem;
-    background: rgb(255 255 255 / 0.045);
+  .pane > .title {
+    margin: 0 0 1.1em -0.4em;
+    font-weight: 700;
   }
 
   .row {
+    position: relative;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    min-block-size: 3.9rem;
-    margin-inline: 1rem;
-    padding-block: 0.6rem;
+    gap: 0.92em;
+    min-block-size: 3.08em;
+    padding: 0.5em 1.23em;
   }
 
-  .row + .row,
-  .group > .fold .row { border-block-start: 1px solid rgb(255 255 255 / 0.07); }
-
-  /* Opens and closes to the height of what is in it. */
-  .fold {
-    display: grid;
-    grid-template-rows: 1fr;
-    transition: grid-template-rows 0.38s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.25s;
+  .row + .row::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto 1.23em;
+    block-size: 1px;
+    background: var(--app-hairline);
   }
 
-  .fold > * {
-    min-block-size: 0;
-    overflow: clip;
-  }
+  .name { flex: 1; }
 
-  .fold[inert] {
-    grid-template-rows: 0fr;
-    opacity: 0;
+  .row > :global(svg) {
+    flex: none;
+    inline-size: 1.25em;
+    block-size: 1.25em;
+    color: var(--app-detail);
   }
 
   small {
     display: block;
-    color: #aaa8a6;
-    font-size: 0.9rem;
+    color: var(--app-detail);
+    font-size: 0.92em;
   }
 
-  .times { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-  .slider { inline-size: min(17rem, 50%); }
-  .tiles { display: flex; flex: none; gap: 0.3rem; }
-
-  /* Always as tall as with two lines below the title, so that the rows and their buttons stay in place. */
-  .reaction {
-    display: grid;
-    flex: 1;
-    align-content: center;
-    min-block-size: 3.8rem;
+  .times {
+    display: flex;
+    align-items: center;
+    gap: 0.46em;
+    margin-inline-end: 0.46em;
+    transition: opacity var(--level), translate var(--level), visibility 0.3s;
   }
 
-  .tiles button {
-    display: grid;
-    place-items: center;
-    inline-size: 2.9rem;
-    block-size: 2.25rem;
+  .times > span { color: var(--app-detail); }
+
+  .times[inert] {
+    visibility: hidden;
+    opacity: 0;
+    translate: 0.62em;
+  }
+
+  .switch {
+    flex: none;
+    inline-size: 3em;
+    block-size: 1.4em;
+    padding: 0.12em;
     border: 0;
-    border-radius: 0.55rem;
-    background: rgb(255 255 255 / 0.09);
-    color: rgb(255 255 255 / 0.75);
+    border-radius: 1em;
+    background: rgb(255 255 255 / 0.13);
+    font-size: 1em;
     cursor: pointer;
-    transition: background-color 0.25s, color 0.25s;
+    transition: background-color var(--level);
   }
 
-  .tiles button:hover { background: rgb(255 255 255 / 0.16); }
-  .tiles button[aria-pressed='true'] { background: var(--ember); color: #180802; }
-  .tiles :global(svg) { inline-size: 1.2rem; block-size: 1.2rem; }
+  .switch::before {
+    content: '';
+    display: block;
+    inline-size: 1.75em;
+    block-size: 100%;
+    border-radius: 1em;
+    background: #fff;
+    transition: translate var(--level), scale var(--touch);
+  }
+
+  .switch:active::before { scale: 1.12; }
+  .switch[aria-checked='true'] { background: var(--ember); }
+  .switch[aria-checked='true']::before { translate: 1.01em; }
 
   @media (max-width: 45rem) {
-    .window { grid-template-columns: minmax(0, 1fr); min-block-size: 0; }
+    .window { grid-template-columns: minmax(0, 1fr); }
     .sidebar { display: none; }
-    .pane { padding: 1.2rem 0.8rem 0.8rem; }
-    .title { margin-inline-start: 0.3rem; }
-    .row { flex-wrap: wrap; gap: 0.6rem; margin-inline: 0.85rem; }
-    .reaction { flex-basis: 100%; }
-    .slider { inline-size: 100%; margin-block-end: 0.4rem; }
-    .tiles button { block-size: 2.75rem; }
+    .pane { padding: 1.1em 0.8em 0.8em; }
+    .pane > .title { margin-inline-start: 0.6em; }
+    .pane > strong { margin-inline: 0.6em; }
+    .row { flex-wrap: wrap; padding-inline: 1em; }
+    .switch { font-size: 1.15em; }
+    /* On a line of their own, below the switch. */
+    .times { order: 1; flex-wrap: wrap; flex-basis: 100%; }
+    .times[inert] { display: none; }
   }
 </style>
 
 <script>
-  import { levelName } from '../lib/level';
-  import { changeText } from '../lib/motion';
-
   const root = document.querySelector<HTMLElement>('[data-settings]')!;
-  const tiles = [...root.querySelectorAll<HTMLElement>('[data-condition]')];
-  const isChosen = (tile: HTMLElement) => tile.getAttribute('aria-pressed') === 'true';
 
-  function updateSentences() {
-    for (const row of root.querySelectorAll<HTMLElement>('[data-reaction]')) {
-      const situations = tiles.filter((t) => row.contains(t) && isChosen(t)).map((t) => t.dataset.situation!);
-      const list = new Intl.ListFormat('en', { type: 'disjunction' }).format(situations);
-      // The old sentence stays while its line closes.
-      if (list) changeText(row.querySelector('[data-sentence]')!, list.charAt(0).toUpperCase() + list.slice(1), { fit: 'height' });
-      row.querySelector<HTMLElement>('[data-reason]')!.inert = !list;
-    }
-  }
-
-  root.querySelector('pop-up')!.addEventListener('choose', (event) => {
-    const trigger = (event as CustomEvent<string>).detail;
-    root.querySelector<HTMLElement>('[data-hours]')!.inert = trigger !== 'hours';
-    for (const row of root.querySelectorAll<HTMLElement>('[data-when]')) row.inert = trigger === 'never';
-  });
-  root.querySelector('level-slider')!.addEventListener('level', (event) => {
-    changeText(root.querySelector('[data-level-name]')!, levelName((event as CustomEvent<number>).detail));
-  });
-  for (const tile of tiles) {
-    tile.addEventListener('click', () => {
-      const wasChosen = isChosen(tile);
-      // A condition has one reaction at most, so choosing it here takes it away from the other row.
-      for (const same of tiles) {
-        if (same.dataset.condition === tile.dataset.condition) same.setAttribute('aria-pressed', 'false');
-      }
-      tile.setAttribute('aria-pressed', String(!wasChosen));
-      updateSentences();
+  for (const button of root.querySelectorAll<HTMLElement>('[data-trigger]')) {
+    button.addEventListener('click', () => {
+      const isOn = button.getAttribute('aria-checked') !== 'true';
+      button.setAttribute('aria-checked', String(isOn));
+      if (button.dataset.trigger === 'hours') root.querySelector<HTMLElement>('[data-hours]')!.inert = !isOn;
     });
   }
-  updateSentences();
 </script>

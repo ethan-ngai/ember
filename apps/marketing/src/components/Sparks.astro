@@ -28,7 +28,7 @@
 
   const root = document.querySelector<HTMLElement>('[data-sparks]')!;
 
-  /** From just risen to gone out: the flame's colors in `global.css`. */
+  /** From just risen to gone out. */
   const COLORS = [[255, 204, 107], [255, 107, 41], [140, 33, 13]] as const;
   /** How often they cool down, in milliseconds. Each step is too small to see. */
   const COOLING = 250;
@@ -41,7 +41,7 @@
 
   const between = (low: number, high: number) => low + Math.random() * (high - low);
 
-  /** Lets a spark rise, and then another in its place. The browser moves them by itself; see `Steady.astro`. */
+  /** Lets a spark rise, and then another in its place. The browser moves them by itself. */
   function rise(spark: HTMLElement, age = 0) {
     const x = Math.random() * root.clientWidth;
     const life = between(7, 12);

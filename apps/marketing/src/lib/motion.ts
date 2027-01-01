@@ -17,3 +17,30 @@ export function changeText(element: HTMLElement, text: string, { direction = 1, 
     element.animate({ [fit]: [`${before[fit]}px`, `${after[fit]}px`] }, { duration: 260, easing: EASE });
   }
 }
+
+const lastRoll = new WeakMap<Element, number>();
+
+/** Changes a number like the app does: the digits that differ roll up when it grows and down when it shrinks. */
+export function rollNumber(element: HTMLElement, text: string, isGrowing: boolean) {
+  const before = element.textContent!;
+  if (before === text) return;
+  const now = performance.now();
+  // While it runs through many numbers, there is no time to roll to each.
+  const isQuick = now - (lastRoll.get(element) ?? -Infinity) < 90;
+  lastRoll.set(element, now);
+  if (isStill || isQuick || !before || !text) {
+    element.textContent = text;
+    return;
+  }
+  const way = isGrowing ? 1 : -1;
+  element.replaceChildren(...[...text].map((character, i) => {
+    const digit = document.createElement('span');
+    digit.style.display = 'inline-block';
+    digit.textContent = character;
+    // Compared from the end, where the point and the percent sign stay.
+    if (before.at(i - text.length) !== character) {
+      digit.animate({ opacity: [0, 1], transform: [`translateY(${way * 0.6}em)`, 'none'], filter: ['blur(2px)', 'none'] }, { duration: 200, easing: EASE });
+    }
+    return digit;
+  }));
+}

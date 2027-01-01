@@ -70,10 +70,11 @@ async function savePress(key: string, area: number[], steps: number) {
 }
 
 await mkdir(assets, { recursive: true });
-for (const view of ['hero', 'keys', 'side']) {
+for (const view of ['hero', 'keys', 'side', 'desk']) {
   if (!await exists(`${folder}/${view}-dark.png`)) continue;
   await save(`${view}-dark`, sharp(`${folder}/${view}-dark.png`).removeAlpha());
   await save(`${view}-light`, await backlight(`${folder}/${view}-light.png`, 1));
+  for (const layer of view === 'desk' ? ['day', 'lamp'] : []) await save(`${view}-${layer}`, sharp(`${folder}/${view}-${layer}.png`).removeAlpha());
   // Only the hero's light burns.
   if (view === 'hero') await save('hero-burn', await burning(`${folder}/${view}-light.png`));
 }

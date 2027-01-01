@@ -15,13 +15,14 @@ export const links = {
 export const copy = {
   meta: {
     title: 'Ember: dim your MacBook keyboard below the minimum',
-    description: 'Free Mac app that dims your MacBook keyboard backlight below the macOS minimum, without flicker. Adjust it from the menu bar or with the brightness keys.',
+    description: 'Free Mac app that dims your MacBook keyboard below the macOS minimum without flicker. Use the menu bar or let it follow the light in the room.',
     /** Describes `preview.jpg`. */
     preview: 'Ember’s home page: “Dimmer keys for dark rooms.” above a backlit MacBook keyboard.',
   },
   missing: { title: 'Page not found | Ember', heading: 'Page not found.', action: 'Go to the home page' },
   nav: { source: 'GitHub', action: 'Download', skip: 'Skip to content' },
-  panel: { toggle: 'Dimming', slider: 'Keyboard brightness' },
+  /** The app's own words. */
+  panel: { slider: 'Keyboard brightness', dim: 'Turn on dimming', undim: 'Turn off dimming', settings: 'Settings' },
   hero: {
     title: ['Dimmer keys', 'for dark rooms.'],
     text: 'Ember dims your MacBook keyboard backlight below the macOS minimum, right from the menu bar.',
@@ -42,13 +43,10 @@ export const copy = {
     whole: 'Full brightness range',
     range: 'Ember’s range',
   },
-  steady: {
-    title: 'Steady light without flicker.',
-    text: 'As macOS fades the backlight to off, it passes through brightness levels below its minimum. At the level you choose, Ember slows the fade and keeps reversing it before the keys get even one step brighter or dimmer.',
-    fade: 'macOS fade',
-    light: 'Keyboard backlight',
-    above: 'One step brighter',
-    below: 'One step dimmer',
+  follow: {
+    title: 'Let the keys follow the light.',
+    text: 'Ember uses your MacBook’s ambient light sensor to dynamically adjust keyboard brightness to your environment, no camera permission needed.',
+    picture: 'A MacBook on a desk as the light in the room changes',
   },
   shortcuts: {
     title: 'Adjust the backlight as you type.',
@@ -59,11 +57,11 @@ export const copy = {
   },
   automation: {
     title: 'Dim the keys automatically.',
-    text: 'Set a brightness for Dark Mode or schedule dimming for specific hours.',
+    text: 'Combine set hours, Dark Mode, Night Shift and any Focus, including Sleep. Pause dimming or turn the keys off when you connect an external keyboard or display, or turn on Low Power Mode.',
   },
   idle: {
     title: 'Turn off the backlight when idle.',
-    text: 'Choose how long the keys stay lit, from 5 seconds to 5 minutes. Type or move the pointer to bring the light back.',
+    text: 'Choose how long the keys stay lit, from 5 seconds to 5 minutes. Let the pointer wake them or keep them dark until you type.',
   },
   questions: {
     title: 'Common questions',
@@ -77,7 +75,7 @@ export const copy = {
     license: 'License on GitHub',
     performance: {
       cpu: { value: '0.02%', label: 'of one CPU core' },
-      memory: { value: '24 MB', label: 'of memory' },
+      memory: { value: '19 MB', label: 'of memory' },
       /** Names the whole field of dots; the orange one is `memory`. */
       total: '16 GB',
       note: 'Measured on an M5 Pro MacBook Pro.',

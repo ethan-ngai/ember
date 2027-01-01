@@ -1,6 +1,6 @@
 """Renders each view of the keyboard twice: the machine in a dark room, and its backlight alone.
 
-Added together in any proportion, the two show the keyboard at any brightness. Run through `render.sh`:
+On the desk, there are also the daylight and a lamp, each alone. Added together in any proportion, they show the keyboard at any brightness. Run through `render.sh`:
 blender -b -P keyboard.py -- <folder with keys.json and legends.png> <scale> <samples> [views...]
 """
 
@@ -12,7 +12,7 @@ from pathlib import Path
 import bmesh
 import bpy
 from bpy_extras.object_utils import world_to_camera_view
-from mathutils import Vector
+from mathutils import Quaternion, Vector
 
 folder, scale, samples, *chosen = sys.argv[sys.argv.index("--") + 1:]
 folder = Path(folder)
@@ -333,6 +333,61 @@ room = [
     area("left", (-330, 40, 210), (120, 260), 1.0e5, (1, 0.96, 0.92)),
     area("ceiling", (WIDTH / 2, 330, 520), (620, 260), 1.7e5, (0.95, 0.97, 1)),
 ]
+
+# What is only in the view of the desk: the sun through a window, the sky beside it, and a lamp.
+SUN = Vector((-1, -0.12, 0.95)).normalized()
+# The window's panes, as they fall on the desk: how many, their size and the bars between them, in millimetres.
+PANES, PANE, BAR = (2, 3), (150, 118), 15
+
+
+def window():
+    """Everything around the panes, across the sun's way to the machine. Only its shadow is ever seen."""
+    (columns, rows), (w, h) = PANES, PANE
+    wide, high = columns * (w + BAR) + BAR, rows * (h + BAR) + BAR
+    far = 2500
+    rects = [(-far, -far, 2 * far, far - high / 2), (-far, high / 2, 2 * far, far), (-far, -high / 2, far - wide / 2, high), (wide / 2, -high / 2, far, high)]
+    rects += [(-wide / 2 + i * (w + BAR), -high / 2, BAR, high) for i in range(columns + 1)]
+    rects += [(-wide / 2, -high / 2 + i * (h + BAR), wide, BAR) for i in range(rows + 1)]
+    mesh = bpy.data.meshes.new("window")
+    mesh.from_pydata(
+        [(px, py, 0) for x, y, w, h in rects for px, py in ((x, y), (x + w, y), (x + w, y + h), (x, y + h))], [],
+        [tuple(range(4 * i, 4 * i + 4)) for i in range(len(rects))],
+    )
+    mesh.materials.append(black)
+    thing = bpy.data.objects.new("window", mesh)
+    scene.collection.objects.link(thing)
+    thing.location = Vector(WINDOW_AT) + SUN * 900
+    thing.rotation_euler = SUN.to_track_quat("Z", "Y").to_euler()
+    for kind in ("camera", "diffuse", "glossy", "transmission"):
+        setattr(thing, f"visible_{kind}", False)
+    return thing
+
+
+def screen():
+    """The open lid with its dark display, turned around the hinge."""
+    lean = math.radians(112)
+    parts = [
+        slab("lid", ((WIDTH - DECK_WIDTH) / 2, 0, DECK_WIDTH, DECK_DEPTH - 4), (3, 11), -4.5, 0, anodized("lid", 0.36, 0.02).material, 0.3),
+        slab("glass", ((WIDTH - DECK_WIDTH) / 2 + 1, 1, DECK_WIDTH - 2, DECK_DEPTH - 6), (2, 10), 0, 0.3, Surface("glass", (0.002, 0.002, 0.002), 0.06).material, 0.1),
+        slab("hinge bar", (WIDTH / 2 - 119, -3.5, 238, 5), 1, -4.5, -0.5, black, 0.5),
+    ]
+    for part in parts:
+        part.location = (0, back - 1, 1.5)
+        part.rotation_euler = (math.pi - lean, 0, 0)
+    return parts
+
+
+# Where the middle of the window's light falls.
+WINDOW_AT = (125, -5, 0)
+sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
+sun.data.energy, sun.data.angle, sun.data.color = 12, math.radians(0.9), (1, 0.93, 0.84)
+sun.rotation_euler = SUN.to_track_quat("Z", "Y").to_euler()
+scene.collection.objects.link(sun)
+day = [sun, area("sky", (-460, 30, 400), (420, 420), 2e6, (0.72, 0.85, 1))]
+lamp = [area("bulb", (-190, 110, 290), (90, 90), 1.15e6, (1, 0.62, 0.3))]
+desk = slab("desk", (-3000, -3000, 6000, 6000), 1, -40, -10.5, Surface("desk", (0.05, 0.046, 0.043), 0.55, 0, 0.05, 0.5, 0.3).material)
+around = [desk, window(), *screen()]
+
 scene.world = bpy.data.worlds.new("dark")
 scene.world.use_nodes = True
 scene.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0
@@ -350,6 +405,8 @@ VIEWS = {
     "keys": dict(at=(47, 24, 88), to=(50.5, 90, 0), lens=39, shift=(0.15, 0), size=(3840, 1800), room=1.9, focus=(50, 101, 0), aperture=5.6),
     # Along the rows, from beside it.
     "side": dict(at=(-52, 22, 33), to=(120, 60, -4), lens=46, size=(3840, 1440), room=3.4, focus=(62, 46, 0), aperture=2.6),
+    # On a desk, at an angle, with room for the settings to its right.
+    "desk": dict(at=(150, -165, 440), to=(165, 2, 0), roll=-15, lens=32, shift=(0.13, 0), size=(3840, 2160), room=1.1),
 }
 
 scene.render.engine = "CYCLES"
@@ -374,6 +431,7 @@ room_power = [light.data.energy for light in room]
 def place(view):
     camera.location = view["at"]
     aim(camera, view["to"])
+    camera.rotation_euler = (camera.rotation_euler.to_quaternion() @ Quaternion((0, 0, 1), math.radians(view.get("roll", 0)))).to_euler()
     camera.data.lens = view["lens"]
     camera.data.shift_x, camera.data.shift_y = view.get("shift", (0, 0))
     camera.data.dof.use_dof = "focus" in view
@@ -409,11 +467,12 @@ def surroundings(points):
 
 
 def shoot(name):
-    for layer, is_lit in (("dark", False), ("light", True)):
-        for light in room:
-            light.hide_render = is_lit
-        for lamp in lamps:
-            lamp.hide_render = not is_lit
+    sources = {"dark": room, "light": lamps, **({"day": day, "lamp": lamp} if name == "desk" else {})}
+    for thing in around:
+        thing.hide_render = name != "desk"
+    for layer, chosen_lights in sources.items():
+        for light in (*room, *lamps, *day, *lamp):
+            light.hide_render = light not in chosen_lights
         scene.render.filepath = str(folder / f"{name}-{layer}.png")
         bpy.ops.render.render(write_still=True)
 

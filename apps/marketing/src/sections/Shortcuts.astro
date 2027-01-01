@@ -59,7 +59,7 @@ const shape = (corners: number[][]) => `clip-path: polygon(${corners.map((point)
 
   h2 { font-size: clamp(2.35rem, 4vw, 3.5rem); }
 
-  .setting { white-space: nowrap; }
+  .setting { color: color-mix(in oklab, var(--quiet), var(--text) 60%); white-space: nowrap; }
 
   .target {
     position: absolute;
@@ -75,7 +75,7 @@ const shape = (corners: number[][]) => `clip-path: polygon(${corners.map((point)
   }
 
   /* An outline would be cut off with the rest. */
-  .target:focus-visible { background: rgb(255 107 41 / 0.22); outline: 0; }
+  .target:focus-visible { background: rgb(240 122 69 / 0.22); outline: 0; }
 
   @media (max-width: 50rem) {
     .section { padding-block-start: var(--section); }

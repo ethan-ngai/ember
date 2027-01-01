@@ -1,0 +1,133 @@
+---
+import BrightnessEditor from '../components/BrightnessEditor.astro';
+import Render from '../components/Render.astro';
+import { copy } from '../copy';
+---
+
+<section class="section" id="follow">
+  <div class="head">
+    <h2>{copy.follow.title}</h2>
+    <p class="lede">{copy.follow.text}</p>
+  </div>
+  <div class="stage" data-room-light>
+    <div class="view ground"><Render view="desk" light="follow" alt={copy.follow.picture} sizes="(max-width: 60rem) 165vw, 100vw" /><i class="vignette ends"></i></div>
+    <div class="card"><BrightnessEditor isRoomOnly /></div>
+  </div>
+</section>
+
+<style>
+  .head {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 1.5rem 4rem;
+    align-items: end;
+  }
+
+  /* As wide as the window. The settings lie on the desk, beside the machine. */
+  .stage {
+    position: relative;
+    display: grid;
+    align-items: center;
+    inline-size: 100vw;
+    margin-inline: calc(50% - 50vw);
+    overflow-x: clip;
+  }
+
+  .stage > * { grid-area: 1 / 1; }
+  /* In whole pixels at 16:9, or the picture is a little softer or sharper whenever the browser draws it in another way. */
+  .view { inline-size: round(up, 100vw, 16px); }
+
+  /*
+   * Layers of their own all along. The picture and the rolling percentage come and go as layers, and without this, the
+   * edges in the settings would be drawn again with each change and seem to jump.
+   */
+  .card, .card :global(curve-editor) { will-change: transform; }
+
+  .ends { mask: linear-gradient(#000, transparent 22% 74%, #000); }
+
+  .card {
+    position: relative;
+    justify-self: end;
+    inline-size: round(clamp(26rem, 34vw, 34rem), 1px);
+    /* In a wide window, the picture outgrows the page, and the keys would be under the settings. */
+    margin-inline-end: min((100vw - var(--page)) / 2, 9vw);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06), 0 1.5rem 3.5rem rgb(0 0 0 / 0.6);
+  }
+
+  @media (max-width: 60rem) {
+    .head { grid-template-columns: 1fr; }
+    .stage { grid-template-columns: minmax(0, 1fr); }
+    .stage > * { grid-area: auto; }
+    .view { inline-size: round(up, 165vw, 16px); }
+
+    .card {
+      justify-self: center;
+      inline-size: min(41rem, 100vw - 2 * var(--margin));
+      margin: -14vw 0 0;
+    }
+  }
+
+  @media (max-width: 45rem) {
+    .card { font-size: 0.9375rem; }
+  }
+</style>
+
+<script>
+  import { drawnLight } from '../lib/level';
+  import { whileVisible } from '../lib/live';
+
+  const stage = document.querySelector<HTMLElement>('[data-room-light]')!;
+  const editor = stage.querySelector('curve-editor')!;
+  const picture = stage.querySelector<HTMLElement>('[data-keyboard]')!;
+  const card = stage.querySelector<HTMLElement>('.card')!;
+  const light = picture.querySelector<HTMLElement>('[data-light]')!;
+
+  /** The light in the room, and what the keys make of it. */
+  stage.addEventListener('light', (event) => {
+    const { amount, position } = (event as CustomEvent<{ amount: number; position: number }>).detail;
+    light.style.setProperty('--light', drawnLight(position).toFixed(3));
+    picture.style.setProperty('--lamp', Math.max(1 - Math.abs(amount - 0.5) / 0.4, 0).toFixed(3));
+    picture.style.setProperty('--day', Math.max((amount - 0.5) * 2, 0).toFixed(3));
+  });
+
+  // Changes with nearly every scroll, so it stays live for as long as it is on screen; see `keepLive`.
+  whileVisible(picture, () => picture.setAttribute('data-live', ''), () => picture.removeAttribute('data-live'));
+
+  /** Darkest and brightest while scrolling: not quite where the first point is, which the light would cover. */
+  const DARK = 0.1;
+  let request = 0;
+
+  /** It gets dark while the desk scrolls through the window. */
+  function follow() {
+    request = 0;
+    const { top } = card.getBoundingClientRect();
+    const start = innerHeight * 0.62, end = innerHeight * 0.2;
+    const share = Math.min(Math.max((top - end) / (start - end), 0), 1);
+    editor.setLight(DARK + (1 - DARK) * share);
+  }
+
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    editor.refresh();
+  } else {
+    const update = () => { request ||= requestAnimationFrame(follow); };
+    const listen = () => { addEventListener('scroll', update, { passive: true }); update(); };
+    const stop = () => removeEventListener('scroll', update);
+    let isTaken = false;
+    whileVisible(stage, () => { if (!isTaken) listen(); }, stop);
+    follow();
+    // From then on, the light is the visitor's.
+    for (const type of ['pointerdown', 'keydown', 'click']) {
+      editor.addEventListener(type, (event) => {
+        if (event instanceof KeyboardEvent && event.key === 'Tab') return;
+        // A finger may only be scrolling.
+        if (event instanceof PointerEvent && event.type === 'pointerdown' && event.pointerType !== 'mouse' && !(event.target as Element).closest('[role="slider"]')) return;
+        isTaken = true;
+        stop();
+        cancelAnimationFrame(request);
+        request = 0;
+      }, { capture: true });
+    }
+  }
+</script>

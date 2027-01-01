@@ -1,0 +1,33 @@
+---
+import type { HTMLAttributes } from 'astro/types';
+
+/** `SymbolButton` of `Theme.swift`: a symbol in a circle that shows under the pointer or while it is on. */
+type Props = HTMLAttributes<'button'> & { title: string };
+
+const { title, class: name, ...attributes } = Astro.props;
+---
+
+<button type="button" class:list={['symbol', 'pressable', name]} title={title} aria-label={title} {...attributes}><slot /></button>
+
+<style>
+  .symbol {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 2em;
+    aspect-ratio: 1;
+    padding: 0;
+    border-radius: 50%;
+    color: var(--app-detail);
+    font-size: 1em;
+  }
+
+  .symbol:hover { background: var(--app-hovered); color: var(--app-text); }
+  .symbol :global(svg) { inline-size: 1.15em; block-size: 1.15em; }
+
+  /* Its symbol is filled while it is on. */
+  .symbol :global(svg > :first-child) { fill: transparent; transition: fill var(--level); }
+  .symbol[data-on] { background: var(--app-tile); color: var(--app-text); }
+  .symbol[data-on]:hover { background: var(--app-hovered); }
+  .symbol[data-on] :global(svg > *) { fill: currentColor; }
+</style>

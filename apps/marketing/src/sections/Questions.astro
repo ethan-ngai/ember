@@ -12,8 +12,8 @@ type Item = (typeof items)[number];
 
 const [name, version, , , ...paragraphs] = license.split(/\n\s*\n|\n(?= {10})/).map((part) => part.replace(/\s+/g, ' ').trim());
 
-/** 16 GB in dots of 24 MB is 682⅔ of them, and 31 × 22 is 682. */
-const COLUMNS = 31, ROWS = 22;
+/** 16 GB in dots of 19 MB is about 862 of them, and 36 × 24 is 864. */
+const COLUMNS = 36, ROWS = 24;
 const rows = Array.from({ length: ROWS }, (_, row) => `M.5 ${row + 0.5}h${COLUMNS - 1}.01`).join('');
 ---
 
@@ -172,13 +172,10 @@ const rows = Array.from({ length: ROWS }, (_, row) => `M.5 ${row + 0.5}h${COLUMN
     border-radius: 50%;
     background: rgb(255 255 255 / 0.09);
     color: rgb(255 255 255 / 0.55);
-    transition: background-color 0.25s, color 0.25s;
+    transition: color var(--level);
   }
 
-  [data-dim] .flame {
-    background: var(--ember);
-    color: #fff;
-  }
+  [data-dim] .flame { color: var(--ember); }
 
   .flame :global(svg) { block-size: 1.6rem; }
 

@@ -9,7 +9,8 @@ work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 
 bun layout.ts "$work"
+# Without the GPU: with it, Chrome sometimes saves a picture this large before every part of it is drawn.
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --allow-file-access-from-files --hide-scrollbars \
-  --force-device-scale-factor=2 --window-size=8192,3390 --screenshot="$work/legends.png" "file://$work/legends.html" 2>/dev/null
+  --force-device-scale-factor=2 --window-size=8192,3390 --disable-gpu --screenshot="$work/legends.png" "file://$work/legends.html" 2>/dev/null
 blender -b --python-exit-code 1 -P keyboard.py -- "$work" "$scale" "$samples" "$@"
 bun encode.ts "$work"

@@ -3,13 +3,14 @@ import places from '../assets/render/places.json';
 
 /**
  * A view of the keyboard made by `render/render.sh`. Its layers are added together like real light: the machine
- * in a dark room, its backlight and, in the hero, the backlight in the colors of the burning edge, both under a shade that `sweep.ts` draws. In the view of
+ * in a dark room, its backlight and, in the hero, the backlight in the colors of the burning edge, both under a shade that `sweep.ts` draws. On the
+ * desk, the daylight and a lamp are layers as well. In the view of
  * the brightness keys, each layer also has these keys on their way down; see `Shortcuts.astro`.
  */
 interface Props {
-  view: 'hero' | 'keys' | 'side';
-  /** Which script controls the light; see `shared-level.ts` and `sweep.ts`. */
-  light: 'hero' | 'shared' | 'idle';
+  view: 'hero' | 'keys' | 'side' | 'desk';
+  /** Which script controls the light; see `shared-level.ts`, `sweep.ts`, `Follow.astro` and `Idle.astro`. */
+  light: 'hero' | 'shared' | 'follow' | 'idle';
   sizes: string;
   /** Left out where the picture is decorative. */
   alt?: string;
@@ -29,6 +30,7 @@ const isFirst = light === 'hero';
 const layers: { name: string; attributes: Record<string, string>; priority: 'high' | 'low' | 'auto' }[] = [
   { name: 'dark', attributes: {}, priority: isFirst ? 'high' : 'auto' },
   { name: 'light', attributes: { 'data-light': light }, priority: 'auto' },
+  ...(view === 'desk' ? ['day', 'lamp'].map((name) => ({ name, attributes: { 'data-room': name }, priority: 'auto' as const })) : []),
   ...(isFirst ? [{ name: 'burn', attributes: { 'data-burn': '' }, priority: 'low' as const }] : []),
 ];
 const presses = view === 'keys' ? Object.entries(places.keys) : [];
@@ -77,6 +79,9 @@ const presses = view === 'keys' ? Object.entries(places.keys) : [];
     opacity: calc(var(--light, 1) * var(--share, 0.969));
     mix-blend-mode: plus-lighter;
   }
+
+  .layer + .layer[data-room='day'] { opacity: var(--day, 0); }
+  .layer + .layer[data-room='lamp'] { opacity: var(--lamp, 0); }
 
   /* Lies over the still picture. The image only picks and loads the strip that the canvas shows a step of. */
   .press {

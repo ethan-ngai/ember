@@ -7,13 +7,13 @@ import Sparks from '../components/Sparks.astro';
 import StructuredData from '../components/StructuredData.astro';
 import { copy, links } from '../copy';
 import Automation from '../sections/Automation.astro';
+import Follow from '../sections/Follow.astro';
 import Hero from '../sections/Hero.astro';
 import Idle from '../sections/Idle.astro';
 import Install from '../sections/Install.astro';
 import Levels from '../sections/Levels.astro';
 import Questions from '../sections/Questions.astro';
 import Shortcuts from '../sections/Shortcuts.astro';
-import Steady from '../sections/Steady.astro';
 
 const { nav, footer, meta } = copy;
 ---
@@ -33,7 +33,7 @@ const { nav, footer, meta } = copy;
     <main id="main">
       <Hero />
       <Levels />
-      <Steady />
+      <Follow />
       <Shortcuts />
       <Automation />
       <Idle />
@@ -140,7 +140,7 @@ const { nav, footer, meta } = copy;
 
 <script>
   const header = document.querySelector<HTMLElement>('[data-header]')!;
-  const blocks = document.querySelectorAll('main :is(h1, h2, h3, p, a, .panel, .command, .ground, .chart, .whole, .edge, .led, [data-lines], .window, article, .icon), footer');
+  const blocks = document.querySelectorAll('main :is(h1, h2, h3, p, a, .panel, .command, .ground, .chart, .whole, .window, .card, article, .icon), footer');
   let observer: IntersectionObserver | undefined;
 
   function observe() {

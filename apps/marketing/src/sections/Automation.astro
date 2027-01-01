@@ -1,12 +1,17 @@
 ---
 import SettingsWindow from '../components/SettingsWindow.astro';
+import SystemIcon from '../components/SystemIcon.astro';
 import { copy } from '../copy';
+
+const features = ['Dark Mode', 'Night Shift', 'Focus', 'Sleep', 'Low Power Mode'] as const;
+/** The text, cut so that each feature macOS has an icon for is a part of its own. */
+const parts = copy.automation.text.split(new RegExp(`(${features.join('|')})`)).map((text) => ({ text, feature: features.find((name) => name === text) }));
 ---
 
 <section class="section" id="automation">
   <div class="words">
     <h2>{copy.automation.title}</h2>
-    <p class="lede">{copy.automation.text}</p>
+    <p class="lede">{parts.map(({ text, feature }) => (feature ? <span class="feature"><SystemIcon name={feature} />{text}</span> : text))}</p>
   </div>
   <SettingsWindow />
 </section>
@@ -16,7 +21,7 @@ import { copy } from '../copy';
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
     gap: 2.5rem clamp(2rem, 5vw, 5rem);
-    align-items: center;
+    align-items: start;
   }
 
   .words {
@@ -24,7 +29,14 @@ import { copy } from '../copy';
     gap: 1.4rem;
   }
 
+  /* The window grows and shrinks beside them. */
+  @media (min-width: 64.01rem) {
+    .words { position: sticky; inset-block-start: 9rem; padding-block-start: 4rem; }
+  }
+
   h2 { font-size: clamp(2.35rem, 3.5vw, 3rem); }
+
+  .feature { color: color-mix(in oklab, var(--quiet), var(--text) 60%); white-space: nowrap; }
 
   @media (max-width: 64rem) {
     .section { grid-template-columns: minmax(0, 1fr); }

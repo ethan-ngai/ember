@@ -33,6 +33,13 @@ export function levelName(position: number): string {
   return brightness <= 0.3 ? 'Low' : brightness <= 0.7 ? 'Medium' : 'Bright';
 }
 
+/** On macOS's own scale, carried on below its minimum of 6%. */
+export function percentage(position: number): string {
+  if (position === 0) return '';
+  if (isDim(position)) return `${((dutyForPosition(position) / FLOOR_DUTY) * NATIVE_MINIMUM * 100).toFixed(1)}%`;
+  return `${Math.round((NATIVE_MINIMUM + ((position - NATIVE_START) / NATIVE_START) * (1 - NATIVE_MINIMUM)) * 100)}%`;
+}
+
 /** Step of the 960-step dimmer, up to the lowest one macOS holds. */
 export function dutyForPosition(position: number): number {
   if (position === 0) return 0;
