@@ -134,6 +134,16 @@ def pane(name):
     away = np.hypot(np.maximum(r - np.minimum(x, w - 1 - x), 0), np.maximum(r - np.minimum(y, h - 1 - y), 0))
     return upload(np.dstack([image, np.clip(r - away + .5, 0, 1)]))
 
+CARD_BOX = (164.2, 41.1, 515.8, 279.7)  # The curve in the settings window.
+@cached(24)
+def card(name):
+    """Only the curve, with its own round corners."""
+    x, y, w, h = (round(v * 4) for v in CARD_BOX)
+    image = read(here / f"footage/ui/set-{name}.png")[y:y + h, x:x + w, :3]; r = 48
+    down, along = np.mgrid[:h, :w]
+    away = np.hypot(np.maximum(r - np.minimum(along, w - 1 - along), 0), np.maximum(r - np.minimum(down, h - 1 - down), 0))
+    return upload(np.dstack([image, np.clip(r - away + .5, 0, 1)]))
+
 @cached(30)
 def render(name, blur=0):
     """The landing page's own pictures. ffmpeg reads AVIF."""
@@ -501,33 +511,40 @@ WINDOW = (260, 8)
 at = lambda x, y: (WINDOW[0] + 2 * x, WINDOW[1] + 2 * y)
 stop = lambda p: at(422, 255 - 146 * p)[1]  # A level on the curve.
 def shot_settings(t):
-    dragged = go(t, 0, (DRAG, DRAG_END, 1, soft)); room = go(t, .5, (DUSK, NIGHT, 0, soft))
-    level = go(t, .41, (FOLLOW, FOLLOW + .3, .3, out)) if t < DRAG else .3 + .14 * dragged if t < DUSK else curve(room)
-    lamp = room / .5
+    dragged = go(t, 0, (DRAG, DRAG_END, 1, soft))
+    # How much light the room has. The sun comes in as the camera goes back; then it is evening, and the lamp goes out.
+    room = go(t, .5, (24.8, 25.55, 1, soft), (DUSK + .25, 26.45, .5, soft), (26.55, NIGHT + .05, 0, soft))
+    level = go(t, .41, (FOLLOW, FOLLOW + .3, .3, out)) if t < DRAG else .3 + .14 * dragged if t < DRAG_END else curve(room)
     view = camera(**path(t, dict(x=960, y=560, s=.86, ox=1700, ry=-18, rx=5), (SETTINGS - .02, SETTINGS + .75, dict(ox=0, ry=-7), out),
         (21.95, 22.75, dict(x=1330, y=250, s=1.5, ry=5, rx=3)), (22.75, 23.2, dict(s=1.53), linear), (23.1, 23.85, dict(x=1110, y=420, s=1.5, ry=2, rx=1)), (23.85, 24.8, dict(s=1.56, ry=-1), linear),
-        (24.7, 25.6, dict(x=900, y=600, s=.85, ry=-12, rx=4, ox=330, oy=-30)), (25.6, 27.4, dict(s=.88, ry=-9), linear),
+        (24.7, 25.6, dict(x=1104, y=370, s=.77, ry=-5, rx=2, ox=466, oy=-106)), (25.6, 27.4, dict(s=.79, ry=-3), linear),
         (27.35, 28.15, dict(x=620, y=330, s=1.4, ry=5, rx=2, ox=0, oy=0)), (28.3, 29.05, dict(x=1200, y=370, s=1.5, ry=-3, rx=1)), (29.05, 30.1, dict(s=1.56, ry=0), linear),
         (30.1, 30.95, dict(x=1200, y=850, s=1.5, ry=3, rx=-2)), (30.95, MENU - .1, dict(s=1.52, ry=2.5), linear),
         (MENU - .1, MENU + .8, dict(x=1196, y=900, s=1.53, ry=0), soft), (MENU + .8, IDLE, dict(s=1.55, ry=-2), linear)))
-    # The room behind: a lamp, and the keyboard.
-    far = view(-900); wide = go(t, 0, (24.8, 25.4, 1, soft), (27.45, 28.0, 0, soft))
-    for blur, box, o in ((14, (-300, 60, 2520, 1209), 1 - wide), (1.2, (-1330, 190, 2200, 2200 * 1843 / 3840), wide)):
-        put(render("hero-dark", blur), far, *box, o * (.3 + 1.9 * lamp ** 1.5 if blur < 2 else .6), add=True)
-        put(render("hero-light", blur), far, *box, o * 3.1 * drawn(level), add=True)
-    pill(far, -1900, -1500, 2700, 2700, 1350, (1, .56, .24), .55 * lamp ** 1.5, 1350, True)
+    # The desk from the landing page, lit as in its `Follow.astro`: behind the window at first, then the curve alone lies on it.
+    wide = go(t, 0, (24.75, 25.4, 1, soft), (27.45, 28.0, 0, soft))
+    desk = camera(**path(t, dict(x=960, y=560, s=1.34, ry=-4), (SETTINGS, 24.7, dict(s=1.38, ry=0), linear), (24.7, 25.6, dict(y=540, s=1.03, ry=-2)),
+        (25.6, 27.4, dict(s=1.06, ry=-1), linear), (27.35, 28.15, dict(x=900, s=1.36)), (28.15, IDLE, dict(s=1.4), linear)))(0)
+    for blur, o in ((10, .4 * (1 - wide)), (0, wide)):
+        for name, share in (("dark", 1), ("day", max(room * 2 - 1, 0)), ("lamp", max(1 - abs(room - .5) / .4, 0)), ("light", LIFT * drawn(level))):
+            put(render("desk-" + name, blur), desk, 0, 0, 1920, 1080, o * share, add=True)
     front = view(0)
-    put(ui("window-plate"), front, WINDOW[0] - 120, WINDOW[1] - 120, 1640, 1304)
+    alone = go(t, 0, (24.8, 25.3, 1, soft), (27.5, 28.0, 0, soft))  # The rest of the window leaves the curve.
+    left, top, w, h = (2 * v for v in CARD_BOX); left += WINDOW[0]; top += WINDOW[1]
+    pill(front, left - 130, top - 70, w + 260, h + 250, 220, (0, 0, 0), .9 * alone, 240)
+    put(ui("window-plate"), front, WINDOW[0] - 120, WINDOW[1] - 120, 1640, 1304, 1 - alone)
     whole = lambda name, o=1.0: put(pane(name), front, *WINDOW, 1400, 1064, o)
     piece = lambda name, box, o: part(pane(name), front, *WINDOW, SIZE, box, o, 2)
     if t < FOLLOW: whole("manual")
     elif t < DRAG:
         whole(filmed("follow", t - FOLLOW)); piece("manual", (572, 55, 100, 28), 1 - clamp((t - FOLLOW) / .14))
         whole("near", clamp((t - DRAG + .3) / .12))
-    elif t < DUSK:
-        whole(f"drag-{round(dragged * 50)}"); whole("light-0", clamp((t - DRAG_END - .12) / .15))
+    elif t < DRAG_END + .05:
+        whole(f"drag-{round(dragged * 50)}"); whole("light-125", clamp((t - DRAG_END - .01) / .04))
         piece("near", (500, 55, 74, 28), 1 - clamp((t - DRAG - .1) / .2))  # Reset comes in.
-    elif t < TO_AUTOMATION: whole(f"light-{round((.5 - room) * 250)}")
+    elif t < TO_AUTOMATION: 
+        now = f"light-{round((1 - room) * 250)}"; whole(now, 1 - alone)
+        if alone: put(card(now), front, left, top, w, h)
     elif t < TIMES: whole(filmed("page", t - TO_AUTOMATION))
     elif t < SHIFT: whole(filmed("hours", t - TIMES))
     else: whole(filmed("night", t - SHIFT) if t < SCROLL else f"scroll-{round(60 * go(t, 0, (SCROLL, SCROLL + .7, 1, both)))}")
@@ -539,7 +556,7 @@ def shot_settings(t):
     # The symbol in the sidebar hops when it is chosen.
     chosen = 1 if t >= TO_AUTOMATION else 0; age = t - TO_AUTOMATION
     hop = math.sin(clamp(age / .22) * math.pi) * 5 + math.sin(clamp((age - .22) / .16) * math.pi) * 1.6 if chosen else 0
-    put(ui(f"symbol-{chosen}"), front, *at(16, 42 + 32 * chosen - hop), 52, 64)
+    put(ui(f"symbol-{chosen}"), front, *at(16, 42 + 32 * chosen - hop), 52, 64, 1 - alone)
     stops = [(22.0, 22.7, at(621, 70)), (23.1, 23.7, at(423, 255 - 146 * .3 + 1)), (24.95, 25.7, at(560, 440)), (27.4, 28.1, at(74, 92)), (28.35, 29.0, at(627, 87)), (29.25, 29.62, at(627, 167)), (30.2, 31.0, at(540, 350)), (31.0, 31.42, at(572, 414)), (MENU + .24, PICK - .12, at(566, 463)), (PICK + .5, PICK + 1.3, at(604, 476))]
     x = go(t, 1500, *[(a, b, p[0]) for a, b, p in stops[:2]]); y = go(t, 980, *[(a, b, p[1], soft) for a, b, p in stops[:2]])
     if t > DRAG: y = stop(.3 + .14 * dragged) + 2

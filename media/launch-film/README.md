@@ -9,7 +9,7 @@
 | 0:09 | Drag the slider down to Faint, up and down again | 54× dimmer than the macOS minimum |
 | 0:13 | A line goes over the keyboard, one side at the macOS minimum, the other at Faint | macOS minimum / Ember |
 | 0:17 | F1 goes down nine times, past the macOS minimum | Hold Command and press a brightness key. |
-| 0:22 | Settings: follow the room, drag the curve; the lamp goes out and the keys go down with it | Follow the light in the room. |
+| 0:22 | Settings: follow the room, drag the curve; then it lies on a desk while sunlight turns to lamplight and the dark, and the keys go down with it | Follow the light in the room. |
 | 0:28 | Automation: switches, then the menu of an exception: with an external keyboard, turn the keys off | Dim automatically. / Make exceptions. |
 | 0:34 | The keys go dark | Go dark when you’re idle. |
 | 0:36 | Icon, name, address | Dim your MacBook keyboard below the macOS minimum. |

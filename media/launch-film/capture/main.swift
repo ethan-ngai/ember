@@ -219,8 +219,9 @@ for step in 0...50 {
 }
 filmStop = nil; filmGrabs = false
 settle(0.6)
-for step in 0...125 {
-    light = 0.5 - 0.004 * Double(step)
+// From daylight to the dark; lamplight is in the middle.
+for step in 0...250 {
+    light = 1 - 0.004 * Double(step)
     model.setBrightness(.fixed(.off)); model.setBrightness(.following(.room))
     pane("light-\(step)", wait: 0.35)
 }
