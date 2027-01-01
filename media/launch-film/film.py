@@ -508,7 +508,8 @@ def shot_settings(t):
         (21.95, 22.75, dict(x=1330, y=250, s=1.5, ry=5, rx=3)), (22.75, 23.2, dict(s=1.53), linear), (23.1, 23.85, dict(x=1110, y=420, s=1.5, ry=2, rx=1)), (23.85, 24.8, dict(s=1.56, ry=-1), linear),
         (24.7, 25.6, dict(x=900, y=600, s=.85, ry=-12, rx=4, ox=330, oy=-30)), (25.6, 27.4, dict(s=.88, ry=-9), linear),
         (27.35, 28.15, dict(x=620, y=330, s=1.4, ry=5, rx=2, ox=0, oy=0)), (28.3, 29.05, dict(x=1200, y=370, s=1.5, ry=-3, rx=1)), (29.05, 30.1, dict(s=1.56, ry=0), linear),
-        (30.1, 30.95, dict(x=1200, y=850, s=1.5, ry=3, rx=-2)), (30.95, IDLE, dict(s=1.56, ry=1), linear)))
+        (30.1, 30.95, dict(x=1200, y=850, s=1.5, ry=3, rx=-2)), (30.95, MENU - .1, dict(s=1.52, ry=2.5), linear),
+        (MENU - .1, MENU + .8, dict(x=1196, y=900, s=1.53, ry=0), soft), (MENU + .8, IDLE, dict(s=1.55, ry=-2), linear)))
     # The room behind: a lamp, and the keyboard.
     far = view(-900); wide = go(t, 0, (24.8, 25.4, 1, soft), (27.45, 28.0, 0, soft))
     for blur, box, o in ((14, (-300, 60, 2520, 1209), 1 - wide), (1.2, (-1330, 190, 2200, 2200 * 1843 / 3840), wide)):
@@ -533,16 +534,26 @@ def shot_settings(t):
     up = 2 * 44 * go(t, 0, (SCROLL, SCROLL + .7, 1, both)) / 2
     for top, c in ((75, TIMES), (155, SHIFT)):
         if t > c and top - up > 33: switch(front, 603, top - up, out(clamp((t - c) / .3)))
+    if t > PICK: whole("picked", clamp((t - PICK - .06) / .08))
     if t > SCROLL: piece("scroll-60", (144, 0, 556, 32), 1)
     # The symbol in the sidebar hops when it is chosen.
     chosen = 1 if t >= TO_AUTOMATION else 0; age = t - TO_AUTOMATION
     hop = math.sin(clamp(age / .22) * math.pi) * 5 + math.sin(clamp((age - .22) / .16) * math.pi) * 1.6 if chosen else 0
     put(ui(f"symbol-{chosen}"), front, *at(16, 42 + 32 * chosen - hop), 52, 64)
-    stops = [(22.0, 22.7, at(621, 70)), (23.1, 23.7, at(423, 255 - 146 * .3 + 1)), (24.95, 25.7, at(560, 440)), (27.4, 28.1, at(74, 92)), (28.35, 29.0, at(627, 87)), (29.25, 29.62, at(627, 167)), (30.2, 31.0, at(560, 330))]
+    stops = [(22.0, 22.7, at(621, 70)), (23.1, 23.7, at(423, 255 - 146 * .3 + 1)), (24.95, 25.7, at(560, 440)), (27.4, 28.1, at(74, 92)), (28.35, 29.0, at(627, 87)), (29.25, 29.62, at(627, 167)), (30.2, 31.0, at(540, 350)), (31.0, 31.42, at(572, 414)), (MENU + .24, PICK - .12, at(566, 463)), (PICK + .5, PICK + 1.3, at(604, 476))]
     x = go(t, 1500, *[(a, b, p[0]) for a, b, p in stops[:2]]); y = go(t, 980, *[(a, b, p[1], soft) for a, b, p in stops[:2]])
     if t > DRAG: y = stop(.3 + .14 * dragged) + 2
     x = go(t, x, *[(a, b, p[0]) for a, b, p in stops[2:]]); y = go(t, y, *[(a, b, p[1], soft) for a, b, p in stops[2:]])
-    press = max(clicks(t, [FOLLOW, TO_AUTOMATION, TIMES, SHIFT]), .9 * clamp((t - DRAG + .1) / .08) * (1 - clamp((t - DRAG_END) / .1)))
+    # The menu opens over its button, with the choice made before on top of it, and closes after one more blink, as they do.
+    o = clamp((t - MENU - .02) / .07) * (1 - clamp((t - PICK - .12) / .16))
+    if o:
+        grow = .96 + .04 * out(clamp((t - MENU - .02) / .25)); left, top = at(489.3, 394.3); cx, cy = at(577, 412)
+        place = lambda x, y, w, h: (cx + (x - cx) * grow, cy + (y - cy) * grow, w * grow, h * grow)
+        row = int(clamp((y / 2 - WINDOW[1] / 2 - 399.3) / 24, 0, 2)) + 1
+        if PICK + .03 < t < PICK + .08: row = 0
+        put(ui("menu-plate"), view(8), *place(left - 120, top - 120, 278 + 240, 164 + 240), o)
+        put(ui(f"menu-{row}"), view(8), *place(left, top, 278, 164), o)
+    press = max(clicks(t, [FOLLOW, TO_AUTOMATION, TIMES, SHIFT, MENU, PICK]), .9 * clamp((t - DRAG + .1) / .08) * (1 - clamp((t - DRAG_END) / .1)))
     pointer(view(24), x, y, press)
     shade(.62, go(t, 0, (24.9, 25.4, 1, soft), (27.4, 27.7, 0, soft), (28.5, 28.9, 1, soft)))
     title("follow", t, 25.1, 27.5, 88, 896)

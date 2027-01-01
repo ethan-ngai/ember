@@ -135,8 +135,6 @@ title("ember.ethanngai.com", 34, "url", tracking: -0.01)
 
 model.setLevel(KeyboardLevel(sliderPosition: 0.41))
 model.setIdleTimeout(10)
-model.setReaction(.turnOff, to: .externalKeyboard)
-model.setReaction(.pause, to: .externalDisplay)
 let window = FilmWindow(contentRect: NSRect(x: -9000, y: 0, width: 700, height: 500), styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
 window.appearance = NSAppearance(named: .darkAqua)
 window.contentViewController = NSHostingController(rootView: SettingsView(model: model, updater: updater))
@@ -241,5 +239,35 @@ for step in 0...60 {
     scroll.contentView.scroll(to: NSPoint(x: 0, y: most * Double(step) / 60)); scroll.reflectScrolledClipView(scroll.contentView)
     pane("scroll-\(step)")
 }
+
+// The menu of the first exception: the system's own, with the picker's choices, because the picker cannot be clicked off
+// screen. A menu can only be open on the screen, so it shows there for a moment, in a corner. Its glass does not draw into a
+// bitmap: `menu-plate` stands in for it.
+let menu = NSMenu()
+for title in ["No change", "Pause dimming", "Turn keys off"] { menu.addItem(withTitle: title, action: #selector(NSApplication.hide(_:)), keyEquivalent: "") }
+menu.items[0].state = .on
+menu.autoenablesItems = false
+let corner = NSWindow(contentRect: NSRect(x: 40, y: 200, width: 10, height: 10), styleMask: .borderless, backing: .buffered, defer: false)
+corner.backgroundColor = .clear; corner.orderFrontRegardless()
+var shown = -1
+let steps = Timer(timeInterval: 0.25, repeats: true) { _ in MainActor.assumeIsolated {
+    guard let open = app.windows.first(where: { $0.isVisible && String(describing: type(of: $0)) == "NSPopupMenuWindow" }) else { return }
+    if shown < menu.items.count {
+        // -1: nothing chosen yet.
+        menu.perform(NSSelectorFromString("highlightItem:"), with: shown < 0 ? nil : menu.items[shown])
+        let view = open.contentView!.superview ?? open.contentView!, size = view.bounds.size
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 6), pixelsHigh: Int(size.height * 6), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        rep.size = size
+        view.cacheDisplay(in: view.bounds, to: rep)
+        save(rep.cgImage!, "menu-\(shown + 1)")
+        if shown < 0 { print("menu", size); draw(plate(size, radius: 13, fill: Color(red: 0.155, green: 0.158, blue: 0.166)), "menu-plate", scale: 4) }
+        shown += 1
+    } else { menu.cancelTracking() }
+} }
+RunLoop.main.add(steps, forMode: .common)
+menu.popUp(positioning: nil, at: .zero, in: corner.contentView)
+steps.invalidate(); corner.orderOut(nil)
+model.setReaction(.turnOff, to: .externalKeyboard)
+pane("picked", wait: 0.5)
 try! JSONEncoder().encode(times).write(to: output.appendingPathComponent("times.json"))
 defaults.removePersistentDomain(forName: suite)
