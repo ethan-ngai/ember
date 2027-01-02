@@ -89,7 +89,7 @@ private final class Rig {
     }
 
     /// Long enough to notice different light and glide to it.
-    func adapt() async throws { try await Task.sleep(for: .seconds(8)) }
+    func adapt() async throws { try await Task.sleep(for: .seconds(4)) }
 
     var depth: Double? { model.level.depth }
 
@@ -220,6 +220,18 @@ struct AutomationTests {
         rig.model.setDimming(false)
         try await rig.settle()
         #expect(rig.backlight.released == 0.3)
+    }
+
+    /// Switching a lamp on reaches the sensor in stages.
+    @Test func followsTheRoomPromptly() async throws {
+        let rig = try Rig { $0.brightness = .following(.room) }
+        defer { rig.finish() }
+        try await rig.settle()
+        rig.light[.room] = 0.8
+        try await Task.sleep(for: .seconds(0.7))
+        rig.light[.room] = 1
+        try await Task.sleep(for: .seconds(1.5))
+        #expect(rig.model.level == LightCurve.standard(for: .room).level(ofStop: 4))
     }
 
     @Test func movingTheSliderStopsFollowing() async throws {

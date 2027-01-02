@@ -89,12 +89,19 @@ struct LightTests {
     @Test func ignoresSmallAndBriefChangesOfTheRoom() {
         var gate = LightGate()
         let pace = LightSource.room.pace
-        for _ in 0..<20 { do { let isAccepted = gate.accepts(0.42, after: 0.4, pace: pace); #expect(!isAccepted) } }
-        for _ in 0..<5 {
-            do { let isAccepted = gate.accepts(0.9, after: 0.4, pace: pace); #expect(!isAccepted) }
-            do { let isAccepted = gate.accepts(0.9, after: 0.4, pace: pace); #expect(!isAccepted) }
-            do { let isAccepted = gate.accepts(0.4, after: 0.4, pace: pace); #expect(!isAccepted) }
+        var now = 0.0
+        func accepts(_ reading: Double, after seconds: Double) -> Bool {
+            now += seconds
+            return gate.accepts(reading, after: 0.4, pace: pace, now: now)
         }
+        for _ in 0..<20 { do { let isAccepted = accepts(0.42, after: 1); #expect(!isAccepted) } }
+        for _ in 0..<5 {
+            do { let isAccepted = accepts(0.9, after: 0.5); #expect(!isAccepted) }
+            do { let isAccepted = accepts(0.9, after: 0.3); #expect(!isAccepted && gate.isWaiting) }
+            do { let isAccepted = accepts(0.4, after: 0.1); #expect(!isAccepted && !gate.isWaiting) }
+        }
+        do { let isAccepted = accepts(0.9, after: 0.5); #expect(!isAccepted) }
+        do { let isAccepted = accepts(0.9, after: 0.5); #expect(isAccepted) }
     }
 
     /// Bright keys by a lamp, hardly any in the dark and none in daylight.

@@ -5,20 +5,30 @@ nonisolated struct LightGate {
     struct Pace {
         /// Smallest change of the amount worth following.
         let threshold: Double
-        /// Changed readings in a row before following.
-        let readings: Int
-        /// Seconds between readings while resting.
+        /// Seconds a change has to last before following.
+        let patience: TimeInterval
+        /// Seconds between readings while the light is steady.
         let interval: TimeInterval
         /// Change of the slider position per `LightFollower.glideInterval`.
         let step: Double
     }
 
-    private var readings = 0
+    private var changedAt: TimeInterval?
 
-    mutating func accepts(_ reading: Double, after amount: Double, pace: Pace) -> Bool {
-        readings = abs(reading - amount) >= pace.threshold ? readings + 1 : 0
-        guard readings >= pace.readings else { return false }
-        readings = 0
+    /// Whether a change is waiting to prove that it lasts.
+    var isWaiting: Bool { changedAt != nil }
+
+    mutating func accepts(_ reading: Double, after amount: Double, pace: Pace, now: TimeInterval) -> Bool {
+        guard abs(reading - amount) >= pace.threshold else {
+            changedAt = nil
+            return false
+        }
+        let start = changedAt ?? now
+        guard now - start >= pace.patience else {
+            changedAt = start
+            return false
+        }
+        changedAt = nil
         return true
     }
 }
@@ -27,9 +37,9 @@ nonisolated extension LightSource {
     var pace: LightGate.Pace {
         switch self {
         // A held level must not twitch with every shadow: wait for a clear, lasting change.
-        case .room: .init(threshold: 0.03, readings: 3, interval: 1, step: 0.015)
+        case .room: .init(threshold: 0.03, patience: 0.4, interval: 0.5, step: 0.03)
         // Mostly the user pressing a key, who expects to see it work.
-        case .screen: .init(threshold: 0.01, readings: 1, interval: 0.2, step: 0.05)
+        case .screen: .init(threshold: 0.01, patience: 0, interval: 0.2, step: 0.05)
         }
     }
 }
@@ -65,6 +75,8 @@ nonisolated struct FollowedLight: Equatable {
 /// light, which would wake the app more often than this does.
 final class LightFollower {
     static let glideInterval: TimeInterval = 0.05
+    /// Seconds between readings while a change is waiting to prove that it lasts.
+    private static let waitingInterval: TimeInterval = 0.1
 
     /// Nil stops following.
     var source: LightSource? {
@@ -100,9 +112,10 @@ final class LightFollower {
     private func check() {
         guard let source else { return }
         let pace = source.pace
-        // A source that reacts at once may also change course at once.
-        if !isGliding || pace.readings == 1, let reading = read(source) {
-            if amount().map({ gate.accepts(reading, after: $0, pace: pace) }) ?? true {
+        // Also during a glide: light often changes in stages, and the next one should not have to wait for it.
+        if let reading = read(source) {
+            let now = ProcessInfo.processInfo.systemUptime
+            if amount().map({ gate.accepts(reading, after: $0, pace: pace, now: now) }) ?? true {
                 accept(reading)
                 isGliding = true
             }
@@ -114,7 +127,7 @@ final class LightFollower {
     private func schedule() {
         timer?.invalidate()
         timer = source.map { source in
-            let interval = isGliding ? Self.glideInterval : source.pace.interval
+            let interval = isGliding ? Self.glideInterval : gate.isWaiting ? Self.waitingInterval : source.pace.interval
             return Timer.onMain(at: .now + interval, tolerance: isGliding ? 0 : interval / 5) { [weak self] in
                 self?.check()
             }
