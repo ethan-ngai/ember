@@ -2,6 +2,11 @@
 
 What is new for users in each version. `apps/macos/scripts/release.sh` shows a version's section in the update window and on its GitHub release.
 
+## 1.1.1
+
+- The keys follow changes in room light much sooner.
+- Ember no longer uses the processor to update its menu bar panel and Settings while they are closed.
+
 ## 1.1
 
 - Draw a curve to let the keys follow the light in the room or the brightness of the built-in screen. Ember uses the ambient light sensor, not the camera, and needs no camera permission.
