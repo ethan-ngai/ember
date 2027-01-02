@@ -20,6 +20,7 @@ struct SettingsView: View {
     let model: AppModel
     let updater: Updater
     @State private var category = Category.brightness
+    @State private var isOnScreen = true
 
     var body: some View {
         // Native, so that it looks the way each macOS draws its sidebars.
@@ -54,6 +55,8 @@ struct SettingsView: View {
         }
         .tint(.primary)
         .frame(width: 700, height: 500)
+        .environment(\.isOnScreen, isOnScreen)
+        .onScreenPresence { isOnScreen = $0 }
         // Only regular apps get menus at the top of the screen, so be one while the window is open.
         .onAppear {
             NSApp.setActivationPolicy(.regular)
@@ -290,7 +293,8 @@ struct BrightnessSettings: View {
                     BrightnessEditor(
                         model: model,
                         brightness: Binding(get: { model.settings.brightness }, set: model.setBrightness),
-                        manualLevel: model.level
+                        // Only when asked for: reading it here would redraw the card with every change of the light.
+                        manualLevel: { model.level }
                     )
                 } footer: {
                     // Only this cannot be seen from the controls themselves.
@@ -437,7 +441,7 @@ struct AutomationSettings: View {
                 }
             }
             Card(title: "Brightness") {
-                BrightnessEditor(model: model, brightness: schedule.brightness, manualLevel: .standardDim)
+                BrightnessEditor(model: model, brightness: schedule.brightness, manualLevel: { .standardDim })
             }
             Card(title: "Exceptions") {
                 ForEach(Condition.allCases, id: \.self) { condition in

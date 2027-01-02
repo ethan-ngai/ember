@@ -5,12 +5,17 @@ struct MenuPanel: View {
     let updater: Updater
     @Environment(\.openSettings) private var openSettings
     @Environment(\.dismiss) private var dismiss
+    /// The level when the panel closed; nil while it is open. Showing this instead of the current one keeps the
+    /// closed panel from redrawing with every change of a followed light.
+    @State private var closedLevel: KeyboardLevel?
+
+    private var level: KeyboardLevel { closedLevel ?? model.level }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.spacing) {
             header
             if model.isSupported {
-                LevelSlider(level: Binding(get: { model.level }, set: model.setLevel), floorDuty: model.floorDuty)
+                LevelSlider(level: Binding(get: { level }, set: model.setLevel), floorDuty: model.floorDuty)
             }
             if let version = updater.availableVersion {
                 Button("Update to Ember \(version)…") {
@@ -28,6 +33,12 @@ struct MenuPanel: View {
         .padding(.bottom, 12)
         .frame(width: Metrics.panelWidth)
         .onAppear(perform: model.adoptSystemLevel)
+        .onScreenPresence { isOnScreen in
+            // Opens at the current level instead of moving there.
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { closedLevel = isOnScreen ? nil : model.level }
+        }
     }
 
     private var header: some View {
@@ -37,7 +48,7 @@ struct MenuPanel: View {
                     if let title = status.title {
                         Text(title).contentTransition(.opacity)
                     } else {
-                        LevelLabel(level: model.level, floorDuty: model.floorDuty)
+                        LevelLabel(level: level, floorDuty: model.floorDuty)
                     }
                 }
                 .transition(.opacity)

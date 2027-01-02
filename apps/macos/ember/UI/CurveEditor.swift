@@ -23,7 +23,7 @@ struct CurveEditor: View {
 
     var body: some View {
         // The light may be of a source that nothing follows yet, so nothing else announces its changes.
-        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+        LightTimeline {
             let light = model.light(of: source)
             VStack(spacing: 8) {
                 GeometryReader { proxy in plot(width: proxy.size.width, light: light) }

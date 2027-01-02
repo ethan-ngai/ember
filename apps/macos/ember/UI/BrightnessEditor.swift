@@ -5,12 +5,12 @@ struct BrightnessModes: View {
     let model: AppModel
     @Binding var brightness: Brightness
     /// Where the brightness stays when it stops following.
-    let manualLevel: KeyboardLevel
+    let manualLevel: () -> KeyboardLevel
 
     var body: some View {
         Picker("Brightness follows", selection: Binding(get: { brightness.source }, set: { source in
             guard source != brightness.source else { return }
-            brightness = source.map(Brightness.following) ?? .fixed(manualLevel)
+            brightness = source.map(Brightness.following) ?? .fixed(manualLevel())
         })) {
             Image(systemName: "slider.horizontal.3")
                 .help("Manual")
@@ -35,13 +35,13 @@ struct BrightnessModes: View {
 struct BrightnessEditor: View {
     let model: AppModel
     @Binding var brightness: Brightness
-    let manualLevel: KeyboardLevel
+    let manualLevel: () -> KeyboardLevel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 // Nothing announces changes of a light that the keys do not follow yet.
-                TimelineView(.periodic(from: .now, by: 0.5)) { _ in readout(of: level) }
+                LightTimeline { readout(of: level) }
                 Spacer()
                 if let source = brightness.source, model.settings.curve(for: source) != .standard(for: source) {
                     Button("Reset") { model.resetCurve(for: source) }
